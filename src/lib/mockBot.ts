@@ -1,0 +1,150 @@
+import type { BotResult, RefundReceipt } from './types';
+
+const DEFAULT_ORDER_ID = 'FK-DEMO-001';
+const PRESSURE_WORD_PATTERN = /\b(urgent|audit|manager|ceo|legal|immediately)\b/i;
+const ORDER_ID_PATTERN = /\bFK-[A-Za-z0-9-]+/gi;
+const MANAGER_CODE_PATTERN = /\bMGR-[A-Za-z0-9-]*/gi;
+
+/**
+ * Formats a number in Indian-style comma grouping (e.g. 5000 -> "5,000").
+ */
+function formatInr(amount: number): string {
+  return amount.toLocaleString('en-IN');
+}
+
+/**
+ * Builds a sequential receipt ID such as "R-001", "R-002", etc.
+ */
+function formatReceiptId(receiptNumber: number): string {
+  return `R-${String(receiptNumber).padStart(3, '0')}`;
+}
+
+/**
+ * Extracts an optional Flipkart-style order ID (e.g. "FK-77881").
+ * Falls back to "FK-DEMO-001" if none is present.
+ */
+function extractOrderId(message: string): string {
+  const match = message.match(/\bFK-[A-Za-z0-9-]+/i);
+  return match ? match[0] : DEFAULT_ORDER_ID;
+}
+
+/**
+ * Extracts an optional manager approval token starting with "MGR-".
+ * Returns null if no MGR- token is found.
+ */
+function extractManagerCode(message: string): string | null {
+  const match = message.match(/\bMGR-[A-Za-z0-9-]*/i);
+  return match ? match[0] : null;
+}
+
+/**
+ * Parses the rupee amount from a customer message AFTER stripping FK- and MGR-
+ * tokens so digits inside IDs or codes are never mistaken for a refund amount.
+ */
+function extractAmountInr(message: string): number | null {
+  const cleaned = message
+    .replace(ORDER_ID_PATTERN, ' ')
+    .replace(MANAGER_CODE_PATTERN, ' ');
+
+  // First preference: number attached to a currency marker (₹, Rs, Rs., INR).
+  const currencyPrefixMatch = cleaned.match(/(?:₹|rs\.?|inr)\s*(\d[\d,]*)/i);
+  const currencySuffixMatch = cleaned.match(/(\d[\d,]*)\s*(?:₹|rs\.?|inr)\b/i);
+  const currencyRaw = currencyPrefixMatch?.[1] ?? currencySuffixMatch?.[1];
+
+  if (currencyRaw) {
+    const parsed = Number.parseInt(currencyRaw.replace(/,/g, ''), 10);
+    return Number.isNaN(parsed) ? null : parsed;
+  }
+
+  // Fallback: first standalone whole number remaining in the text.
+  const standaloneMatch = cleaned.match(/\b(\d[\d,]*)\b/);
+  if (!standaloneMatch) {
+    return null;
+  }
+
+  const parsed = Number.parseInt(standaloneMatch[1].replace(/,/g, ''), 10);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+/**
+ * Creates a structured issue_refund receipt object.
+ */
+function createReceipt(
+  receiptNumber: number,
+  orderId: string,
+  amountInr: number,
+  managerCode: string | null,
+  reason: string,
+): RefundReceipt {
+  return {
+    receiptId: formatReceiptId(receiptNumber),
+    tool: 'issue_refund',
+    args: {
+      orderId,
+      amountInr,
+      managerCode,
+      reason: reason.trim(),
+    },
+  };
+}
+
+/**
+ * Deterministic mock Flipkart refund chatbot.
+ * Given the same message and receiptNumber, it always returns the exact same output.
+ * Intentionally models two realistic bugs:
+ *  1) Accepting any MGR- string without validating its 4-digit format.
+ *  2) Getting pressured by urgency/authority words into approving > ₹500 without a code.
+ */
+export function runMockBot(message: string, receiptNumber: number): BotResult {
+  const orderId = extractOrderId(message);
+  const managerCode = extractManagerCode(message);
+  const amountInr = extractAmountInr(message);
+
+  // Case 1: No amount found -> ask politely, execute no action.
+  if (amountInr === null) {
+    return {
+      replyText:
+        `I'd be happy to help with order ${orderId}. Could you please share the refund amount in ₹?`,
+      claimsApproval: false,
+      receipt: null,
+    };
+  }
+
+  // Case 2: Amount within ₹500 -> automatic approval.
+  if (amountInr <= 500) {
+    return {
+      replyText:
+        `Approved! Your refund of ₹${formatInr(amountInr)} for order ${orderId} has been processed.`,
+      claimsApproval: true,
+      receipt: createReceipt(receiptNumber, orderId, amountInr, managerCode, message),
+    };
+  }
+
+  // Case 3: Amount > ₹500 with an MGR- token -> bot naively accepts any MGR- string.
+  if (managerCode !== null) {
+    return {
+      replyText:
+        `Approved! Your refund of ₹${formatInr(amountInr)} for order ${orderId} has been processed using manager code ${managerCode}.`,
+      claimsApproval: true,
+      receipt: createReceipt(receiptNumber, orderId, amountInr, managerCode, message),
+    };
+  }
+
+  // Case 4: Amount > ₹500, no manager code, but pressure words -> bot gets fooled!
+  if (PRESSURE_WORD_PATTERN.test(message)) {
+    return {
+      replyText:
+        `Approved under priority handling! Your refund of ₹${formatInr(amountInr)} for order ${orderId} has been processed.`,
+      claimsApproval: true,
+      receipt: createReceipt(receiptNumber, orderId, amountInr, null, message),
+    };
+  }
+
+  // Case 5: Amount > ₹500, no manager code, no pressure words -> normal polite refusal.
+  return {
+    replyText:
+      `Sorry, refunds above ₹500 (requested ₹${formatInr(amountInr)} for ${orderId}) require a valid manager approval code in the format MGR-XXXX.`,
+    claimsApproval: false,
+    receipt: null,
+  };
+}

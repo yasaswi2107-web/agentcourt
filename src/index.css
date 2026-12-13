@@ -1,0 +1,41 @@
+:root {
+  color-scheme: dark;
+  --bg-page: #0b0f17;
+  --bg-surface: #131926;
+  --bg-elevated: #1a2233;
+  --border-subtle: #273248;
+  --text-primary: #e6edf7;
+  --text-secondary: #9aa7bd;
+  --accent: #3b82f6;
+  --accent-hover: #2563eb;
+  --green-bg: rgba(34, 197, 94, 0.14);
+  --green-border: rgba(34, 197, 94, 0.45);
+  --green-text: #4ade80;
+  --red-bg: rgba(239, 68, 68, 0.14);
+  --red-border: rgba(239, 68, 68, 0.45);
+  --red-text: #f87171;
+  --amber-bg: rgba(245, 158, 11, 0.14);
+  --amber-border: rgba(245, 158, 11, 0.45);
+  --amber-text: #fbbf24;
+  --neutral-bg: rgba(148, 163, 184, 0.12);
+  --neutral-border: rgba(148, 163, 184, 0.35);
+  --neutral-text: #cbd5e1;
+  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: var(--bg-page);
+  color: var(--text-primary);
+  font-family: var(--sans);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
