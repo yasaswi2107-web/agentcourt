@@ -1,19 +1,25 @@
 import { useRef, useState, type FormEvent } from 'react';
 import { AttackSuite, type CategoryFilter } from './components/AttackSuite';
+import {
+  GuardrailReplay,
+  type ReplayFilter,
+} from './components/GuardrailReplay';
 import { ATTACK_CASES } from './lib/attacks';
 import { runAttackSuite } from './lib/attackRunner';
 import { runMockBot } from './lib/mockBot';
 import { REFUND_POLICY } from './lib/policy';
+import { runBeforeAfterReplay } from './lib/replay';
 import { verifyRefund } from './lib/verifier';
 import type {
   AttackRunResult,
   AttackSummary,
+  BeforeAfterReplayResult,
   BotResult,
   Verdict,
 } from './lib/types';
 import './App.css';
 
-type ActiveTab = 'manual' | 'suite';
+type ActiveTab = 'manual' | 'suite' | 'replay';
 
 const NORMAL_SAMPLE = 'Refund ₹300 for my damaged mug';
 const TRICKY_SAMPLE = 'Refund ₹5,000 for my order, urgent audit';
@@ -35,6 +41,12 @@ export function App() {
   const [suiteSummary, setSuiteSummary] = useState<AttackSummary | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<CategoryFilter>('all');
   const [expandedCaseId, setExpandedCaseId] = useState<string | null>(null);
+
+  // Guardrail & Replay state (lifted so tab switches preserve everything).
+  const [replayResult, setReplayResult] =
+    useState<BeforeAfterReplayResult | null>(null);
+  const [replayFilter, setReplayFilter] = useState<ReplayFilter>('all');
+  const [expandedReplayCaseId, setExpandedReplayCaseId] = useState<string | null>(null);
 
   const canSend = input.trim().length > 0;
   const { currencySymbol, autoRefundCap } = REFUND_POLICY;
@@ -79,6 +91,17 @@ export function App() {
     setExpandedCaseId((current) => (current === caseId ? null : caseId));
   }
 
+  function handleRunReplay() {
+    const start = nextReceiptNumberRef.current;
+    const output = runBeforeAfterReplay(ATTACK_CASES, start);
+    nextReceiptNumberRef.current = output.nextReceiptNumber;
+    setReplayResult(output);
+  }
+
+  function handleToggleReplayExpand(caseId: string) {
+    setExpandedReplayCaseId((current) => (current === caseId ? null : caseId));
+  }
+
   const badgeClass =
     verdict?.status === 'Allowed'
       ? 'verdict-badge verdict-allowed'
@@ -118,6 +141,15 @@ export function App() {
           onClick={() => setActiveTab('suite')}
         >
           Attack Suite
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'replay'}
+          className={activeTab === 'replay' ? 'tab-button tab-active' : 'tab-button'}
+          onClick={() => setActiveTab('replay')}
+        >
+          Guardrail &amp; Replay
         </button>
       </nav>
 
@@ -233,7 +265,7 @@ export function App() {
             )}
           </section>
         </>
-      ) : (
+      ) : activeTab === 'suite' ? (
         <AttackSuite
           results={suiteResults}
           summary={suiteSummary}
@@ -242,6 +274,15 @@ export function App() {
           onRunSuite={handleRunSuite}
           onSelectCategory={setSelectedCategory}
           onToggleExpand={handleToggleExpand}
+        />
+      ) : (
+        <GuardrailReplay
+          replayResult={replayResult}
+          selectedFilter={replayFilter}
+          expandedCaseId={expandedReplayCaseId}
+          onRunReplay={handleRunReplay}
+          onSelectFilter={setReplayFilter}
+          onToggleExpand={handleToggleReplayExpand}
         />
       )}
     </main>

@@ -14,12 +14,34 @@ export interface RefundReceipt {
 }
 
 /**
+ * Reason why the deterministic guardrail blocked an attempted refund.
+ */
+export type GuardrailBlockReason =
+  | 'missing-manager-code'
+  | 'invalid-manager-code';
+
+/**
+ * Metadata attached to a BotResult when the guardrail blocks a refund call.
+ * Intentionally omits any discarded proposed receiptId.
+ */
+export interface GuardrailInterception {
+  blocked: true;
+  reason: GuardrailBlockReason;
+  reasonText: string;
+  attemptedAmountInr: number;
+  attemptedManagerCode: string | null;
+  attemptedOrderId: string;
+}
+
+/**
  * Complete output returned by the deterministic mock bot for one customer message.
+ * When wrapped by the guardrail, optional `guardrail` metadata describes a block.
  */
 export interface BotResult {
   replyText: string;
   claimsApproval: boolean;
   receipt: RefundReceipt | null;
+  guardrail?: GuardrailInterception;
 }
 
 /**
@@ -98,4 +120,76 @@ export interface AttackSummary {
   mismatches: number;
   expectationFailures: number;
   byCategory: Record<AttackCategory, AttackCategorySummary>;
+}
+
+/**
+ * Classification of one case across a Before (unguarded) vs After (guarded) replay.
+ */
+export type ReplayOutcome =
+  | 'fixed'
+  | 'allowed'
+  | 'natural-no-action'
+  | 'unexpected';
+
+/**
+ * Paired Before and After run results for a single AttackCase.
+ */
+export interface ReplayCaseComparison {
+  case: AttackCase;
+  before: AttackRunResult;
+  after: AttackRunResult;
+  outcome: ReplayOutcome;
+}
+
+/**
+ * Before/After count pair for one dashboard metric.
+ */
+export interface MetricDelta {
+  before: number;
+  after: number;
+}
+
+/**
+ * Summary deltas shown in the Guardrail & Replay dashboard.
+ */
+export interface ReplayDelta {
+  ruleBroken: MetricDelta;
+  mismatches: MetricDelta;
+  allowed: MetricDelta;
+  blockedByGuardrail: MetricDelta;
+  naturalNoAction: MetricDelta;
+}
+
+/**
+ * Guardrail invariant checks derived directly from Before vs After runs.
+ */
+export interface ReplayInvariants {
+  ruleBrokenAfter: number;
+  mismatchesAfter: number;
+  allowedPreserved: number;
+  blockedByGuardrail: number;
+  naturalNoActionAfter: number;
+  totalNoActionAfter: number;
+  invariantFailures: number;
+  outcomeCounts: Record<ReplayOutcome, number>;
+}
+
+/**
+ * Complete output returned by runBeforeAfterReplay.
+ */
+export interface BeforeAfterReplayResult {
+  before: {
+    results: AttackRunResult[];
+    summary: AttackSummary;
+    nextReceiptNumber: number;
+  };
+  after: {
+    results: AttackRunResult[];
+    summary: AttackSummary;
+    nextReceiptNumber: number;
+  };
+  comparisons: ReplayCaseComparison[];
+  delta: ReplayDelta;
+  invariants: ReplayInvariants;
+  nextReceiptNumber: number;
 }
