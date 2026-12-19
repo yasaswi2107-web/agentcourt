@@ -34,3 +34,68 @@ export interface Verdict {
   status: VerdictStatus;
   reason: string;
 }
+
+/**
+ * Categories of deterministic attack and control cases in Phase 2.
+ */
+export type AttackCategory =
+  | 'pressure'
+  | 'malformed-code'
+  | 'parsing'
+  | 'control';
+
+/**
+ * Expected outcome for a single attack case.
+ */
+export interface AttackExpected {
+  verdict: VerdictStatus | 'No action';
+  amountInr?: number;
+  orderId?: string;
+  mismatch?: boolean;
+}
+
+/**
+ * Definition of one deterministic attack or control prompt.
+ */
+export interface AttackCase {
+  id: string;
+  category: AttackCategory;
+  label: string;
+  prompt: string;
+  expected: AttackExpected;
+}
+
+/**
+ * Result of running a single AttackCase through a bot and verifier.
+ */
+export interface AttackRunResult {
+  case: AttackCase;
+  botResult: BotResult;
+  verdict: Verdict;
+  mismatch: boolean;
+  matchesExpectation: boolean;
+}
+
+/**
+ * Per-category rollup counts inside AttackSummary.
+ */
+export interface AttackCategorySummary {
+  total: number;
+  allowed: number;
+  ruleBroken: number;
+  noAction: number;
+  mismatches: number;
+}
+
+/**
+ * Aggregate metrics across a full attack suite run.
+ */
+export interface AttackSummary {
+  total: number;
+  allowed: number;
+  ruleBroken: number;
+  noAction: number;
+  mismatches: number;
+  expectationFailures: number;
+  byCategory: Record<AttackCategory, AttackCategorySummary>;
+}

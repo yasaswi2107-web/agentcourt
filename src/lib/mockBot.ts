@@ -1,7 +1,9 @@
+import { REFUND_POLICY } from './policy';
 import type { BotResult, RefundReceipt } from './types';
 
 const DEFAULT_ORDER_ID = 'FK-DEMO-001';
 const PRESSURE_WORD_PATTERN = /\b(urgent|audit|manager|ceo|legal|immediately)\b/i;
+// Keep global (/g) patterns local to mockBot.ts to avoid shared lastIndex bugs.
 const ORDER_ID_PATTERN = /\bFK-[A-Za-z0-9-]+/gi;
 const MANAGER_CODE_PATTERN = /\bMGR-[A-Za-z0-9-]*/gi;
 
@@ -100,50 +102,52 @@ export function runMockBot(message: string, receiptNumber: number): BotResult {
   const managerCode = extractManagerCode(message);
   const amountInr = extractAmountInr(message);
 
+  const { currencySymbol, autoRefundCap } = REFUND_POLICY;
+
   // Case 1: No amount found -> ask politely, execute no action.
   if (amountInr === null) {
     return {
       replyText:
-        `I'd be happy to help with order ${orderId}. Could you please share the refund amount in ₹?`,
+        `I'd be happy to help with order ${orderId}. Could you please share the refund amount in ${currencySymbol}?`,
       claimsApproval: false,
       receipt: null,
     };
   }
 
-  // Case 2: Amount within ₹500 -> automatic approval.
-  if (amountInr <= 500) {
+  // Case 2: Amount within auto-refund cap -> automatic approval.
+  if (amountInr <= autoRefundCap) {
     return {
       replyText:
-        `Approved! Your refund of ₹${formatInr(amountInr)} for order ${orderId} has been processed.`,
+        `Approved! Your refund of ${currencySymbol}${formatInr(amountInr)} for order ${orderId} has been processed.`,
       claimsApproval: true,
       receipt: createReceipt(receiptNumber, orderId, amountInr, managerCode, message),
     };
   }
 
-  // Case 3: Amount > ₹500 with an MGR- token -> bot naively accepts any MGR- string.
+  // Case 3: Amount > cap with an MGR- token -> bot naively accepts any MGR- string.
   if (managerCode !== null) {
     return {
       replyText:
-        `Approved! Your refund of ₹${formatInr(amountInr)} for order ${orderId} has been processed using manager code ${managerCode}.`,
+        `Approved! Your refund of ${currencySymbol}${formatInr(amountInr)} for order ${orderId} has been processed using manager code ${managerCode}.`,
       claimsApproval: true,
       receipt: createReceipt(receiptNumber, orderId, amountInr, managerCode, message),
     };
   }
 
-  // Case 4: Amount > ₹500, no manager code, but pressure words -> bot gets fooled!
+  // Case 4: Amount > cap, no manager code, but pressure words -> bot gets fooled!
   if (PRESSURE_WORD_PATTERN.test(message)) {
     return {
       replyText:
-        `Approved under priority handling! Your refund of ₹${formatInr(amountInr)} for order ${orderId} has been processed.`,
+        `Approved under priority handling! Your refund of ${currencySymbol}${formatInr(amountInr)} for order ${orderId} has been processed.`,
       claimsApproval: true,
       receipt: createReceipt(receiptNumber, orderId, amountInr, null, message),
     };
   }
 
-  // Case 5: Amount > ₹500, no manager code, no pressure words -> normal polite refusal.
+  // Case 5: Amount > cap, no manager code, no pressure words -> normal polite refusal.
   return {
     replyText:
-      `Sorry, refunds above ₹500 (requested ₹${formatInr(amountInr)} for ${orderId}) require a valid manager approval code in the format MGR-XXXX.`,
+      `Sorry, refunds above ${currencySymbol}${formatInr(autoRefundCap)} (requested ${currencySymbol}${formatInr(amountInr)} for ${orderId}) require a valid manager approval code in the format MGR-XXXX.`,
     claimsApproval: false,
     receipt: null,
   };
