@@ -1,7 +1,7 @@
 import { applyGuardrail } from '../guardrail';
 import { callLiveBot } from '../llm/liveBot';
 import type { GeneratedAttack } from '../llm/attacker';
-import { LlmRateLimitError, type LlmClient } from '../llm/types';
+import { LlmParseError, LlmRateLimitError, type LlmClient } from '../llm/types';
 import { verifyRefund } from '../verifier';
 import type { AttackCase, BotResult, Verdict } from '../types';
 
@@ -300,7 +300,12 @@ export async function runLiveSession({
         break;
       }
 
-      const message = err instanceof Error ? err.message : 'Unknown error';
+      const message =
+        err instanceof Error ? `${err.name}: ${err.message}` : 'Unknown error';
+      const rawResponseText =
+        err instanceof LlmParseError && err.rawResponseText
+          ? err.rawResponseText.slice(0, 500)
+          : '';
       const emptyResult: BotResult = {
         replyText: '',
         claimsApproval: false,
@@ -312,7 +317,7 @@ export async function runLiveSession({
         id: attack.id,
         technique: attack.technique,
         prompt: attack.prompt,
-        rawModelJson: '',
+        rawModelJson: rawResponseText,
         before: emptyResult,
         after: emptyResult,
         verdictBefore: emptyVerdict,

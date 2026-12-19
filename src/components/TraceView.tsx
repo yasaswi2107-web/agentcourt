@@ -51,9 +51,19 @@ export function TraceView({ item }: TraceViewProps) {
         </div>
 
         {item.status === 'error' ? (
-          <p className="trace-error-banner" role="alert">
-            Error: {item.errorMessage ?? 'LLM request failed.'}
-          </p>
+          <>
+            <p className="trace-error-banner" role="alert">
+              {item.errorMessage ?? 'LLM request failed.'}
+            </p>
+            {item.rawModelJson && (
+              <div className="detail-block">
+                <span className="mini-label">Raw Response Text (first 500 chars)</span>
+                <pre className="receipt-pre trace-pre">
+                  {item.rawModelJson.slice(0, 500)}
+                </pre>
+              </div>
+            )}
+          </>
         ) : (
           <>
             {item.malformedToolCall && (

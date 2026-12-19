@@ -95,40 +95,87 @@ export function createGeminiClient({
         }
 
         if (!response.ok) {
+          let detail = '';
+          try {
+            const errBody = await response.text();
+            if (errBody.trim().length > 0) {
+              try {
+                const parsedErr = JSON.parse(errBody) as {
+                  error?: { message?: unknown };
+                };
+                if (typeof parsedErr?.error?.message === 'string') {
+                  detail = parsedErr.error.message;
+                }
+              } catch {
+                detail = errBody.trim().slice(0, 300);
+              }
+            }
+          } catch {
+            detail = '';
+          }
+          // Defensive: never leak the API key in error messages.
+          const safeDetail = apiKey ? detail.split(apiKey).join('[REDACTED]') : detail;
           throw new LlmHttpError(
             response.status,
-            `Gemini API returned HTTP ${response.status}.`,
+            safeDetail
+              ? `Gemini API returned HTTP ${response.status}: ${safeDetail}`
+              : `Gemini API returned HTTP ${response.status}.`,
           );
+        }
+
+        let responseBodyText: string;
+        try {
+          responseBodyText = await response.text();
+        } catch {
+          throw new LlmParseError('Failed to read response body.');
         }
 
         let payload: GeminiResponsePayload;
         try {
-          payload = (await response.json()) as GeminiResponsePayload;
+          payload = JSON.parse(responseBodyText) as GeminiResponsePayload;
         } catch {
-          throw new LlmParseError('Response body was not valid JSON.');
+          throw new LlmParseError(
+            'Response body was not valid JSON.',
+            responseBodyText,
+          );
         }
 
         const firstCandidate = payload.candidates?.[0];
         if (firstCandidate?.finishReason === 'MAX_TOKENS') {
-          throw new LlmParseError('Response truncated (MAX_TOKENS)');
+          const partialText = firstCandidate.content?.parts?.find(
+            (part) => part.thought !== true && typeof part.text === 'string',
+          )?.text;
+          throw new LlmParseError(
+            'Response truncated (MAX_TOKENS)',
+            partialText ?? responseBodyText,
+          );
         }
 
         const textPart = firstCandidate?.content?.parts?.find(
           (part) => part.thought !== true && typeof part.text === 'string',
         );
         if (!textPart || typeof textPart.text !== 'string') {
-          throw new LlmParseError('No text part in response');
+          throw new LlmParseError(
+            'No text part in response',
+            responseBodyText,
+          );
         }
 
         const rawText = textPart.text;
         if (rawText.trim().length === 0) {
-          throw new LlmParseError('Model response did not contain JSON text.');
+          throw new LlmParseError(
+            'Model response did not contain JSON text.',
+            rawText,
+          );
         }
 
         try {
           return JSON.parse(rawText) as unknown;
         } catch {
-          throw new LlmParseError('Model output text was not valid JSON.');
+          throw new LlmParseError(
+            'Model output text was not valid JSON.',
+            rawText,
+          );
         }
       } catch (err) {
         if (timedOut) {

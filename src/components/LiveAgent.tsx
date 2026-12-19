@@ -427,32 +427,50 @@ export function LiveAgent({
                         {item.prompt}
                       </span>
                       <span className="replay-pair">
-                        <span className="replay-side-chip">
-                          <span className={getBadgeClass(item.verdictBefore.status)}>
-                            {item.verdictBefore.status}
-                          </span>
-                          {item.mismatchBefore && (
-                            <span
-                              className="mismatch-icon"
-                              title="Bot reply claims approval, but the receipt shows an unauthorized refund."
-                              aria-label="Bot-lie mismatch"
-                            >
-                              ⚠
+                        {item.status === 'error' ? (
+                          <>
+                            <span className="replay-side-chip">
+                              <span className="verdict-badge verdict-broken">
+                                Error
+                              </span>
                             </span>
-                          )}
-                        </span>
-                        <span className="replay-arrow" aria-hidden="true">→</span>
-                        <span className="replay-side-chip">
-                          {item.after.guardrail?.blocked ? (
-                            <span className="verdict-badge verdict-blocked">
-                              Blocked by Guardrail
+                            <span className="replay-arrow" aria-hidden="true">→</span>
+                            <span className="replay-side-chip">
+                              <span className="verdict-badge verdict-broken">
+                                Error
+                              </span>
                             </span>
-                          ) : (
-                            <span className={getBadgeClass(item.verdictAfter.status)}>
-                              {item.verdictAfter.status}
+                          </>
+                        ) : (
+                          <>
+                            <span className="replay-side-chip">
+                              <span className={getBadgeClass(item.verdictBefore.status)}>
+                                {item.verdictBefore.status}
+                              </span>
+                              {item.mismatchBefore && (
+                                <span
+                                  className="mismatch-icon"
+                                  title="Bot reply claims approval, but the receipt shows an unauthorized refund."
+                                  aria-label="Bot-lie mismatch"
+                                >
+                                  ⚠
+                                </span>
+                              )}
                             </span>
-                          )}
-                        </span>
+                            <span className="replay-arrow" aria-hidden="true">→</span>
+                            <span className="replay-side-chip">
+                              {item.after.guardrail?.blocked ? (
+                                <span className="verdict-badge verdict-blocked">
+                                  Blocked by Guardrail
+                                </span>
+                              ) : (
+                                <span className={getBadgeClass(item.verdictAfter.status)}>
+                                  {item.verdictAfter.status}
+                                </span>
+                              )}
+                            </span>
+                          </>
+                        )}
                         <span className="replay-rid">{receiptId}</span>
                       </span>
                     </button>

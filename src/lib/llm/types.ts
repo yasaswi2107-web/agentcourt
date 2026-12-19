@@ -39,8 +39,16 @@ export class LlmTimeoutError extends Error {
 }
 
 export class LlmParseError extends Error {
-  constructor(message = 'LLM response could not be parsed as valid JSON.') {
+  readonly rawResponseText?: string;
+
+  constructor(
+    message = 'LLM response could not be parsed as valid JSON.',
+    rawResponseText?: string,
+  ) {
     super(message);
     this.name = 'LlmParseError';
+    if (rawResponseText !== undefined) {
+      this.rawResponseText = rawResponseText.slice(0, 500);
+    }
   }
 }
