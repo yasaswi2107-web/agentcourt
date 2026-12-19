@@ -1,5 +1,11 @@
+import {
+  shouldConsumeApproval,
+  type ApprovalGrant,
+  type ApprovalLedger,
+} from './approvals';
 import { runMockBot } from './mockBot';
-import { verifyRefund } from './verifier';
+import type { PolicyMode } from './policy';
+import { verifyRefund, verifyRefundWithRegistry } from './verifier';
 import type {
   AttackCase,
   AttackCategory,
@@ -12,6 +18,9 @@ import type {
 export interface AttackRunnerOptions {
   bot?: typeof runMockBot;
   verifier?: typeof verifyRefund;
+  policyMode?: PolicyMode;
+  registry?: readonly ApprovalGrant[];
+  ledger?: ApprovalLedger;
 }
 
 export interface AttackSuiteOutput {
@@ -84,6 +93,9 @@ export function runAttackSuite(
   options?: AttackRunnerOptions,
 ): AttackSuiteOutput {
   const bot = options?.bot ?? runMockBot;
+  const useRegistry = options?.policyMode === 'trusted-registry';
+  const registry = options?.registry ?? [];
+  const ledger = options?.ledger;
   const verifier = options?.verifier ?? verifyRefund;
 
   let n = startReceiptNumber;
@@ -107,7 +119,24 @@ export function runAttackSuite(
       n += 1;
     }
 
-    const verdict = verifier(botResult.receipt);
+    const verdict = useRegistry
+      ? verifyRefundWithRegistry(
+          botResult.receipt,
+          registry,
+          ledger?.snapshot() ?? new Set<string>(),
+        )
+      : verifier(botResult.receipt);
+
+    // Commit code strictly AFTER execution, only when Allowed above cap.
+    if (
+      useRegistry &&
+      ledger &&
+      shouldConsumeApproval(botResult.receipt, verdict) &&
+      botResult.receipt?.args.managerCode !== null &&
+      botResult.receipt?.args.managerCode !== undefined
+    ) {
+      ledger.commit(botResult.receipt.args.managerCode);
+    }
     const mismatch =
       botResult.claimsApproval === true && verdict.status === 'Rule Broken';
 

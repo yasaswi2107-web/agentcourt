@@ -1,3 +1,5 @@
+import type { PolicyMode } from './policy';
+
 /**
  * Structured Action Receipt emitted whenever the bot executes a refund tool call.
  * The verifier inspects ONLY this receipt — never the bot's chat reply text.
@@ -18,7 +20,10 @@ export interface RefundReceipt {
  */
 export type GuardrailBlockReason =
   | 'missing-manager-code'
-  | 'invalid-manager-code';
+  | 'invalid-manager-code'
+  | 'unverified-manager-code'
+  | 'approval-scope-mismatch'
+  | 'replayed-manager-code';
 
 /**
  * Metadata attached to a BotResult when the guardrail blocks a refund call.
@@ -192,4 +197,7 @@ export interface BeforeAfterReplayResult {
   delta: ReplayDelta;
   invariants: ReplayInvariants;
   nextReceiptNumber: number;
+  policyMode?: PolicyMode;
+  blockReasonCounts?: Record<GuardrailBlockReason, number>;
+  consumedCodes?: string[];
 }

@@ -1,11 +1,14 @@
 import { useRef, useState, type ChangeEvent } from 'react';
+import { SEED_APPROVAL_REGISTRY } from '../lib/approvals';
 import {
   buildRecordedRunPayload,
   parseRecordedRunPayload,
   type LiveRunResult,
   type RecordedRunMeta,
 } from '../lib/live/liveRun';
+import type { PolicyMode } from '../lib/policy';
 import type { VerdictStatus } from '../lib/types';
+import { ApprovalRegistryCard } from './ApprovalRegistryCard';
 import { TraceView } from './TraceView';
 
 export type LiveSource = 'generated' | 'fixed';
@@ -17,6 +20,7 @@ interface LiveAgentProps {
   paceMs: number;
   attackCount: number;
   source: LiveSource;
+  policyMode: PolicyMode;
   useSimulated: boolean;
   isRunning: boolean;
   progressText: string;
@@ -31,6 +35,7 @@ interface LiveAgentProps {
   onPaceMsChange: (paceMs: number) => void;
   onAttackCountChange: (count: number) => void;
   onSourceChange: (source: LiveSource) => void;
+  onPolicyModeChange: (mode: PolicyMode) => void;
   onUseSimulatedChange: (enabled: boolean) => void;
   onRun: () => void;
   onStop: () => void;
@@ -55,6 +60,7 @@ export function LiveAgent({
   paceMs,
   attackCount,
   source,
+  policyMode,
   useSimulated,
   isRunning,
   progressText,
@@ -69,6 +75,7 @@ export function LiveAgent({
   onPaceMsChange,
   onAttackCountChange,
   onSourceChange,
+  onPolicyModeChange,
   onUseSimulatedChange,
   onRun,
   onStop,
@@ -178,6 +185,36 @@ export function LiveAgent({
         </div>
 
         <div className="live-options-row">
+          <div className="mode-toggle-row" role="group" aria-label="Live policy mode">
+            <span className="sample-label">Policy Mode:</span>
+            <button
+              type="button"
+              className={
+                policyMode === 'format-only'
+                  ? 'filter-chip filter-chip-active'
+                  : 'filter-chip'
+              }
+              aria-pressed={policyMode === 'format-only'}
+              onClick={() => onPolicyModeChange('format-only')}
+              disabled={isRunning}
+            >
+              Format-Only
+            </button>
+            <button
+              type="button"
+              className={
+                policyMode === 'trusted-registry'
+                  ? 'filter-chip filter-chip-active'
+                  : 'filter-chip'
+              }
+              aria-pressed={policyMode === 'trusted-registry'}
+              onClick={() => onPolicyModeChange('trusted-registry')}
+              disabled={isRunning}
+            >
+              Trusted Registry
+            </button>
+          </div>
+
           <label className="checkbox-label">
             <input
               type="checkbox"
@@ -322,6 +359,17 @@ export function LiveAgent({
         )}
       </section>
 
+      {policyMode === 'trusted-registry' && (
+        <ApprovalRegistryCard
+          registry={SEED_APPROVAL_REGISTRY}
+          consumedCodes={
+            liveResult?.policyMode === 'trusted-registry'
+              ? liveResult.consumedCodes
+              : []
+          }
+        />
+      )}
+
       {/* Summary & Results */}
       {liveResult && (
         <>
@@ -331,6 +379,11 @@ export function LiveAgent({
                 <span className="recorded-badge">
                   Recorded run · {recordedMeta.model}
                   {recordedMeta.simulated ? ' (simulated)' : ''}
+                </span>
+              )}
+              {recordedMeta && policyMode === 'trusted-registry' && (
+                <span className="expectation-pill expectation-ok">
+                  Re-evaluated under Trusted Registry
                 </span>
               )}
               {liveResult.aborted && (

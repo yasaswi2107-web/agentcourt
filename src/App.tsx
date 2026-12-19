@@ -5,6 +5,7 @@ import {
   type ReplayFilter,
 } from './components/GuardrailReplay';
 import { LiveAgent, type LiveSource } from './components/LiveAgent';
+import { SEED_APPROVAL_REGISTRY } from './lib/approvals';
 import { ATTACK_CASES } from './lib/attacks';
 import { runAttackSuite } from './lib/attackRunner';
 import {
@@ -18,12 +19,18 @@ import {
 import { createSimulatedClient } from './lib/llm/simulatedClient';
 import {
   attackCasesToLiveInputs,
+  reevaluateRecordedRun,
   runLiveSession,
   type LiveRunResult,
   type RecordedRunMeta,
 } from './lib/live/liveRun';
 import { runMockBot } from './lib/mockBot';
-import { REFUND_POLICY } from './lib/policy';
+import {
+  DEFAULT_POLICY_MODE,
+  REFUND_POLICY,
+  type PolicyMode,
+} from './lib/policy';
+import { REGISTRY_CASES } from './lib/registryCases';
 import { runBeforeAfterReplay } from './lib/replay';
 import { verifyRefund } from './lib/verifier';
 import type {
@@ -65,6 +72,8 @@ export function App() {
   const [expandedCaseId, setExpandedCaseId] = useState<string | null>(null);
 
   // Guardrail & Replay state (lifted so tab switches preserve everything).
+  const [replayPolicyMode, setReplayPolicyMode] =
+    useState<PolicyMode>(DEFAULT_POLICY_MODE);
   const [replayResult, setReplayResult] =
     useState<BeforeAfterReplayResult | null>(null);
   const [replayFilter, setReplayFilter] = useState<ReplayFilter>('all');
@@ -89,11 +98,15 @@ export function App() {
   const [paceMs, setPaceMs] = useState(REAL_PACE_MS);
   const [attackCount, setAttackCount] = useState(ATTACKER_DEFAULT_COUNT);
   const [liveSource, setLiveSource] = useState<LiveSource>('generated');
+  const [livePolicyMode, setLivePolicyMode] =
+    useState<PolicyMode>(DEFAULT_POLICY_MODE);
   const [useSimulated, setUseSimulated] = useState(false);
   const [isLiveRunning, setIsLiveRunning] = useState(false);
   const [liveProgress, setLiveProgress] = useState('');
   const [liveError, setLiveError] = useState<string | null>(null);
   const [liveResult, setLiveResult] = useState<LiveRunResult | null>(null);
+  const [rawRecordedResult, setRawRecordedResult] =
+    useState<LiveRunResult | null>(null);
   const [recordedMeta, setRecordedMeta] = useState<RecordedRunMeta | null>(null);
   const [expandedLiveCaseId, setExpandedLiveCaseId] = useState<string | null>(null);
   const liveAbortRef = useRef<AbortController | null>(null);
@@ -149,9 +162,35 @@ export function App() {
 
   function handleRunReplay() {
     const start = nextReceiptNumberRef.current;
-    const output = runBeforeAfterReplay(ATTACK_CASES, start);
+    const cases =
+      replayPolicyMode === 'trusted-registry'
+        ? [...ATTACK_CASES, ...REGISTRY_CASES]
+        : ATTACK_CASES;
+    const output = runBeforeAfterReplay(cases, start, {
+      mode: replayPolicyMode,
+      registry: SEED_APPROVAL_REGISTRY,
+    });
     nextReceiptNumberRef.current = output.nextReceiptNumber;
     setReplayResult(output);
+  }
+
+  function handleReplayPolicyModeChange(nextMode: PolicyMode) {
+    setReplayPolicyMode(nextMode);
+    setReplayResult(null);
+    setExpandedReplayCaseId(null);
+  }
+
+  function handleLivePolicyModeChange(nextMode: PolicyMode) {
+    setLivePolicyMode(nextMode);
+    if (rawRecordedResult !== null) {
+      setLiveResult(
+        reevaluateRecordedRun(
+          rawRecordedResult,
+          nextMode,
+          SEED_APPROVAL_REGISTRY,
+        ),
+      );
+    }
   }
 
   function handleToggleReplayExpand(caseId: string) {
@@ -211,6 +250,7 @@ export function App() {
     setIsLiveRunning(true);
     setLiveError(null);
     setRecordedMeta(null);
+    setRawRecordedResult(null);
     setExpandedLiveCaseId(null);
     setLiveProgress('Preparing live session...');
 
@@ -255,6 +295,8 @@ export function App() {
         retryBackoffMs,
         droppedAttacks,
         attackerRetries,
+        policyMode: livePolicyMode,
+        registry: SEED_APPROVAL_REGISTRY,
         signal: controller.signal,
         onProgress: (msg) => setLiveProgress(msg),
       });
@@ -286,7 +328,10 @@ export function App() {
 
   function handleLoadRecordedRun(meta: RecordedRunMeta, result: LiveRunResult) {
     setRecordedMeta(meta);
-    setLiveResult(result);
+    setRawRecordedResult(result);
+    setLiveResult(
+      reevaluateRecordedRun(result, livePolicyMode, SEED_APPROVAL_REGISTRY),
+    );
     setExpandedLiveCaseId(null);
     setLiveError(null);
     setLiveProgress(`Loaded recorded run (${result.summary.total} cases).`);
@@ -476,9 +521,11 @@ export function App() {
         />
       ) : activeTab === 'replay' ? (
         <GuardrailReplay
+          policyMode={replayPolicyMode}
           replayResult={replayResult}
           selectedFilter={replayFilter}
           expandedCaseId={expandedReplayCaseId}
+          onPolicyModeChange={handleReplayPolicyModeChange}
           onRunReplay={handleRunReplay}
           onSelectFilter={setReplayFilter}
           onToggleExpand={handleToggleReplayExpand}
@@ -491,6 +538,7 @@ export function App() {
           paceMs={paceMs}
           attackCount={attackCount}
           source={liveSource}
+          policyMode={livePolicyMode}
           useSimulated={useSimulated}
           isRunning={isLiveRunning}
           progressText={liveProgress}
@@ -505,6 +553,7 @@ export function App() {
           onPaceMsChange={setPaceMs}
           onAttackCountChange={setAttackCount}
           onSourceChange={setLiveSource}
+          onPolicyModeChange={handleLivePolicyModeChange}
           onUseSimulatedChange={handleUseSimulatedChange}
           onRun={() => void handleRunLive()}
           onStop={handleStopLive}

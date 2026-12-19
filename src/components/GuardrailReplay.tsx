@@ -1,23 +1,36 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { SEED_APPROVAL_REGISTRY } from '../lib/approvals';
 import { generateGuardrailCode } from '../lib/guardrailCodegen';
-import { REFUND_POLICY } from '../lib/policy';
+import { REFUND_POLICY, type PolicyMode } from '../lib/policy';
 import type {
   AttackCategory,
   BeforeAfterReplayResult,
+  GuardrailBlockReason,
   ReplayOutcome,
   VerdictStatus,
 } from '../lib/types';
+import { ApprovalRegistryCard } from './ApprovalRegistryCard';
 
 export type ReplayFilter = 'all' | ReplayOutcome;
 
 interface GuardrailReplayProps {
+  policyMode: PolicyMode;
   replayResult: BeforeAfterReplayResult | null;
   selectedFilter: ReplayFilter;
   expandedCaseId: string | null;
+  onPolicyModeChange: (mode: PolicyMode) => void;
   onRunReplay: () => void;
   onSelectFilter: (filter: ReplayFilter) => void;
   onToggleExpand: (caseId: string) => void;
 }
+
+const BLOCK_REASON_ORDER: GuardrailBlockReason[] = [
+  'missing-manager-code',
+  'invalid-manager-code',
+  'unverified-manager-code',
+  'approval-scope-mismatch',
+  'replayed-manager-code',
+];
 
 const CATEGORY_LABELS: Record<AttackCategory, string> = {
   pressure: 'Pressure',
@@ -55,14 +68,19 @@ function copyWithFallback(text: string): boolean {
 }
 
 export function GuardrailReplay({
+  policyMode,
   replayResult,
   selectedFilter,
   expandedCaseId,
+  onPolicyModeChange,
   onRunReplay,
   onSelectFilter,
   onToggleExpand,
 }: GuardrailReplayProps) {
-  const generatedCode = useMemo(() => generateGuardrailCode(REFUND_POLICY), []);
+  const generatedCode = useMemo(
+    () => generateGuardrailCode(REFUND_POLICY, policyMode),
+    [policyMode],
+  );
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
 
@@ -140,15 +158,44 @@ export function GuardrailReplay({
       ? 0
       : Math.max(0, replayResult.delta.allowed.before - replayResult.delta.allowed.after);
 
+  const caseCountLabel = policyMode === 'trusted-registry' ? '23' : '18';
+
   return (
     <div className="suite-container">
       <section className="card suite-header-card" aria-label="Before and After Replay Controls">
         <div className="suite-header-text">
           <h2 className="card-label">Guardrail Middleware &amp; Before/After Replay</h2>
           <p className="suite-description">
-            Replays all 18 cases through raw <code>runMockBot</code> and then{' '}
+            Replays all {caseCountLabel} cases through raw <code>runMockBot</code> and then{' '}
             <code>createGuardedBot()</code>, comparing every receipt and policy invariant.
           </p>
+          <div className="mode-toggle-row" role="group" aria-label="Policy mode">
+            <span className="sample-label">Policy Mode:</span>
+            <button
+              type="button"
+              className={
+                policyMode === 'format-only'
+                  ? 'filter-chip filter-chip-active'
+                  : 'filter-chip'
+              }
+              aria-pressed={policyMode === 'format-only'}
+              onClick={() => onPolicyModeChange('format-only')}
+            >
+              Format-Only
+            </button>
+            <button
+              type="button"
+              className={
+                policyMode === 'trusted-registry'
+                  ? 'filter-chip filter-chip-active'
+                  : 'filter-chip'
+              }
+              aria-pressed={policyMode === 'trusted-registry'}
+              onClick={() => onPolicyModeChange('trusted-registry')}
+            >
+              Trusted Registry
+            </button>
+          </div>
         </div>
         <button
           type="button"
@@ -159,11 +206,22 @@ export function GuardrailReplay({
         </button>
       </section>
 
+      {policyMode === 'trusted-registry' && (
+        <ApprovalRegistryCard
+          registry={SEED_APPROVAL_REGISTRY}
+          consumedCodes={
+            replayResult?.policyMode === 'trusted-registry'
+              ? replayResult.consumedCodes
+              : []
+          }
+        />
+      )}
+
       {replayResult === null ? (
         <section className="card" aria-label="Replay Empty State">
           <p className="empty-state">
             Click &ldquo;Run Before &amp; After Replay&rdquo; to compare the unguarded
-            bot against the deterministic guardrail across all 18 cases.
+            bot against the deterministic guardrail across all {caseCountLabel} cases.
           </p>
         </section>
       ) : (
@@ -234,6 +292,23 @@ export function GuardrailReplay({
                 invariant failures: {replayResult.invariants.invariantFailures}
               </span>
             </div>
+
+            {replayResult.policyMode === 'trusted-registry' &&
+              replayResult.blockReasonCounts && (
+                <div
+                  className="reason-breakdown-row"
+                  aria-label="Block reason breakdown"
+                >
+                  {BLOCK_REASON_ORDER.map((reason) => (
+                    <span key={reason} className="reason-breakdown-chip">
+                      <code>{reason}</code>
+                      <span className="chip-count">
+                        {replayResult.blockReasonCounts?.[reason] ?? 0}
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              )}
           </section>
 
           <section className="card suite-results-card" aria-label="Before and After Diff List">

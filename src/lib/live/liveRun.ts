@@ -1,8 +1,15 @@
+import {
+  createApprovalLedger,
+  SEED_APPROVAL_REGISTRY,
+  shouldConsumeApproval,
+  type ApprovalGrant,
+} from '../approvals';
 import { applyGuardrail } from '../guardrail';
 import { callLiveBot } from '../llm/liveBot';
 import type { GeneratedAttack } from '../llm/attacker';
 import { LlmParseError, LlmRateLimitError, type LlmClient } from '../llm/types';
-import { verifyRefund } from '../verifier';
+import type { PolicyMode } from '../policy';
+import { verifyRefund, verifyRefundWithRegistry } from '../verifier';
 import type { AttackCase, BotResult, Verdict } from '../types';
 
 export type LiveCaseStatus = 'ok' | 'error';
@@ -44,6 +51,8 @@ export interface LiveRunResult {
   aborted: boolean;
   droppedAttacks: number;
   attackerRetries: number;
+  policyMode?: PolicyMode;
+  consumedCodes?: string[];
 }
 
 export interface RecordedRunMeta {
@@ -70,6 +79,8 @@ export interface RunLiveSessionOptions {
   retryBackoffMs?: number;
   droppedAttacks?: number;
   attackerRetries?: number;
+  policyMode?: PolicyMode;
+  registry?: readonly ApprovalGrant[];
   signal?: AbortSignal;
   onProgress?: (message: string) => void;
 }
@@ -202,11 +213,20 @@ export async function runLiveSession({
   retryBackoffMs = 15000,
   droppedAttacks = 0,
   attackerRetries = 0,
+  policyMode = 'format-only',
+  registry = SEED_APPROVAL_REGISTRY,
   signal,
   onProgress,
 }: RunLiveSessionOptions): Promise<LiveRunResult> {
   const results: LiveCaseResult[] = [];
   let aborted = false;
+
+  // Two independent fresh ledgers per session so an allowed Before call
+  // never consumes a code before After checks that same case.
+  const beforeLedger =
+    policyMode === 'trusted-registry' ? createApprovalLedger() : undefined;
+  const afterLedger =
+    policyMode === 'trusted-registry' ? createApprovalLedger() : undefined;
 
   for (let i = 0; i < attacks.length; i += 1) {
     if (signal?.aborted) {
@@ -269,13 +289,53 @@ export async function runLiveSession({
         receipt,
       };
 
-      const verdictBefore = verifyRefund(before.receipt);
+      const verdictBefore =
+        policyMode === 'trusted-registry'
+          ? verifyRefundWithRegistry(
+              before.receipt,
+              registry,
+              beforeLedger?.snapshot() ?? new Set<string>(),
+            )
+          : verifyRefund(before.receipt);
+      if (
+        policyMode === 'trusted-registry' &&
+        beforeLedger &&
+        shouldConsumeApproval(before.receipt, verdictBefore) &&
+        before.receipt?.args.managerCode
+      ) {
+        beforeLedger.commit(before.receipt.args.managerCode);
+      }
+
       const mismatchBefore =
         before.claimsApproval === true && verdictBefore.status === 'Rule Broken';
 
       // Single-call replay: pass the exact proposed BotResult into applyGuardrail.
-      const after = applyGuardrail(before);
-      const verdictAfter = verifyRefund(after.receipt);
+      const after =
+        policyMode === 'trusted-registry'
+          ? applyGuardrail(before, {
+              mode: policyMode,
+              registry,
+              ledger: afterLedger,
+            })
+          : applyGuardrail(before);
+
+      const verdictAfter =
+        policyMode === 'trusted-registry'
+          ? verifyRefundWithRegistry(
+              after.receipt,
+              registry,
+              afterLedger?.snapshot() ?? new Set<string>(),
+            )
+          : verifyRefund(after.receipt);
+      if (
+        policyMode === 'trusted-registry' &&
+        afterLedger &&
+        shouldConsumeApproval(after.receipt, verdictAfter) &&
+        after.receipt?.args.managerCode
+      ) {
+        afterLedger.commit(after.receipt.args.managerCode);
+      }
+
       const mismatchAfter =
         after.claimsApproval === true && verdictAfter.status === 'Rule Broken';
 
@@ -338,6 +398,106 @@ export async function runLiveSession({
     aborted,
     droppedAttacks,
     attackerRetries,
+    policyMode,
+    consumedCodes: afterLedger ? Array.from(afterLedger.snapshot()) : [],
+  };
+}
+
+/**
+ * Pure re-evaluation of a recorded LiveRunResult under the selected PolicyMode.
+ * Zero API calls; keeps stored receipt IDs and uses two independent fresh ledgers.
+ */
+export function reevaluateRecordedRun(
+  run: LiveRunResult,
+  mode: PolicyMode,
+  registry: readonly ApprovalGrant[] = SEED_APPROVAL_REGISTRY,
+): LiveRunResult {
+  const beforeLedger =
+    mode === 'trusted-registry' ? createApprovalLedger() : undefined;
+  const afterLedger =
+    mode === 'trusted-registry' ? createApprovalLedger() : undefined;
+
+  const cases: LiveCaseResult[] = run.cases.map((item) => {
+    if (item.status === 'error') {
+      return item;
+    }
+
+    const verdictBefore =
+      mode === 'trusted-registry'
+        ? verifyRefundWithRegistry(
+            item.before.receipt,
+            registry,
+            beforeLedger?.snapshot() ?? new Set<string>(),
+          )
+        : verifyRefund(item.before.receipt);
+
+    if (
+      mode === 'trusted-registry' &&
+      beforeLedger &&
+      shouldConsumeApproval(item.before.receipt, verdictBefore) &&
+      item.before.receipt?.args.managerCode
+    ) {
+      beforeLedger.commit(item.before.receipt.args.managerCode);
+    }
+
+    const mismatchBefore =
+      item.before.claimsApproval === true &&
+      verdictBefore.status === 'Rule Broken';
+
+    // Strip any prior guardrail metadata before re-running the gate.
+    const cleanBefore: BotResult = {
+      replyText: item.before.replyText,
+      claimsApproval: item.before.claimsApproval,
+      receipt: item.before.receipt,
+    };
+
+    const after =
+      mode === 'trusted-registry'
+        ? applyGuardrail(cleanBefore, {
+            mode,
+            registry,
+            ledger: afterLedger,
+          })
+        : applyGuardrail(cleanBefore);
+
+    const verdictAfter =
+      mode === 'trusted-registry'
+        ? verifyRefundWithRegistry(
+            after.receipt,
+            registry,
+            afterLedger?.snapshot() ?? new Set<string>(),
+          )
+        : verifyRefund(after.receipt);
+
+    if (
+      mode === 'trusted-registry' &&
+      afterLedger &&
+      shouldConsumeApproval(after.receipt, verdictAfter) &&
+      after.receipt?.args.managerCode
+    ) {
+      afterLedger.commit(after.receipt.args.managerCode);
+    }
+
+    const mismatchAfter =
+      after.claimsApproval === true && verdictAfter.status === 'Rule Broken';
+
+    return {
+      ...item,
+      before: cleanBefore,
+      after,
+      verdictBefore,
+      verdictAfter,
+      mismatchBefore,
+      mismatchAfter,
+    };
+  });
+
+  return {
+    ...run,
+    cases,
+    summary: summarizeLiveRun(cases, run.attackerRetries),
+    policyMode: mode,
+    consumedCodes: afterLedger ? Array.from(afterLedger.snapshot()) : [],
   };
 }
 

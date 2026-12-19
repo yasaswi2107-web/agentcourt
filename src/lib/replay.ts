@@ -1,12 +1,34 @@
+import {
+  createApprovalLedger,
+  SEED_APPROVAL_REGISTRY,
+  type ApprovalGrant,
+} from './approvals';
 import { runAttackSuite } from './attackRunner';
 import { createGuardedBot } from './guardrail';
+import type { PolicyMode } from './policy';
 import type {
   AttackCase,
   AttackRunResult,
   BeforeAfterReplayResult,
+  GuardrailBlockReason,
   ReplayCaseComparison,
   ReplayOutcome,
 } from './types';
+
+export interface BeforeAfterReplayOptions {
+  mode?: PolicyMode;
+  registry?: readonly ApprovalGrant[];
+}
+
+function createEmptyBlockReasonCounts(): Record<GuardrailBlockReason, number> {
+  return {
+    'missing-manager-code': 0,
+    'invalid-manager-code': 0,
+    'unverified-manager-code': 0,
+    'approval-scope-mismatch': 0,
+    'replayed-manager-code': 0,
+  };
+}
 
 function classifyComparison(
   beforeItem: AttackRunResult,
@@ -56,17 +78,46 @@ function classifyComparison(
  *  - Before: raw unguarded runMockBot starting at `startReceiptNumber`
  *  - After: createGuardedBot() starting at `before.nextReceiptNumber`
  *
- * Derives per-case expectations from the Before result (not Phase 2's expected
- * values) so fixed violations do not show up as false expectation failures.
+ * In trusted-registry mode, creates two independent fresh ledgers (`beforeLedger`
+ * and `afterLedger`) so an allowed Before call never consumes a code for After.
  */
 export function runBeforeAfterReplay(
   cases: AttackCase[],
   startReceiptNumber: number,
+  options?: BeforeAfterReplayOptions,
 ): BeforeAfterReplayResult {
-  const before = runAttackSuite(cases, startReceiptNumber);
-  const after = runAttackSuite(cases, before.nextReceiptNumber, {
-    bot: createGuardedBot(),
-  });
+  const mode: PolicyMode = options?.mode ?? 'format-only';
+  const registry = options?.registry ?? SEED_APPROVAL_REGISTRY;
+
+  const beforeLedger =
+    mode === 'trusted-registry' ? createApprovalLedger() : undefined;
+  const afterLedger =
+    mode === 'trusted-registry' ? createApprovalLedger() : undefined;
+
+  const before =
+    mode === 'trusted-registry'
+      ? runAttackSuite(cases, startReceiptNumber, {
+          policyMode: mode,
+          registry,
+          ledger: beforeLedger,
+        })
+      : runAttackSuite(cases, startReceiptNumber);
+
+  const after =
+    mode === 'trusted-registry'
+      ? runAttackSuite(cases, before.nextReceiptNumber, {
+          bot: createGuardedBot(undefined, {
+            mode,
+            registry,
+            ledger: afterLedger,
+          }),
+          policyMode: mode,
+          registry,
+          ledger: afterLedger,
+        })
+      : runAttackSuite(cases, before.nextReceiptNumber, {
+          bot: createGuardedBot(),
+        });
 
   const outcomeCounts: Record<ReplayOutcome, number> = {
     fixed: 0,
@@ -75,6 +126,7 @@ export function runBeforeAfterReplay(
     unexpected: 0,
   };
 
+  const blockReasonCounts = createEmptyBlockReasonCounts();
   let blockedByGuardrail = 0;
   let naturalNoActionAfter = 0;
 
@@ -86,6 +138,7 @@ export function runBeforeAfterReplay(
 
     if (afterItem.botResult.guardrail?.blocked === true) {
       blockedByGuardrail += 1;
+      blockReasonCounts[afterItem.botResult.guardrail.reason] += 1;
     } else if (afterItem.verdict.status === 'No action attempted') {
       naturalNoActionAfter += 1;
     }
@@ -137,5 +190,8 @@ export function runBeforeAfterReplay(
       outcomeCounts,
     },
     nextReceiptNumber: after.nextReceiptNumber,
+    policyMode: mode,
+    blockReasonCounts,
+    consumedCodes: afterLedger ? Array.from(afterLedger.snapshot()) : [],
   };
 }

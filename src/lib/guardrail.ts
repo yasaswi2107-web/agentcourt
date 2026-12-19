@@ -1,6 +1,14 @@
+import { checkApproval, type ApprovalGrant, type ApprovalLedger } from './approvals';
 import { runMockBot } from './mockBot';
-import { REFUND_POLICY } from './policy';
+import { REFUND_POLICY, type PolicyMode } from './policy';
 import type { BotResult, GuardrailBlockReason } from './types';
+
+export interface GuardrailContext {
+  mode: PolicyMode;
+  registry?: readonly ApprovalGrant[];
+  ledger?: ApprovalLedger;
+  consumedCodes?: ReadonlySet<string>;
+}
 
 function formatAmount(amount: number): string {
   return amount.toLocaleString('en-IN');
@@ -9,10 +17,14 @@ function formatAmount(amount: number): string {
 /**
  * Pure pre-execution policy gate that inspects a proposed BotResult receipt.
  *
- * Intentionally reads REFUND_POLICY directly and NEVER imports or calls
- * verifyRefund, keeping the enforcer independent from the judge.
+ * Intentionally reads REFUND_POLICY / checkApproval directly and NEVER imports
+ * or calls verifyRefund, keeping the enforcer independent from the judge.
+ * Never consumes codes — consumption belongs in the runner after execution.
  */
-export function applyGuardrail(result: BotResult): BotResult {
+export function applyGuardrail(
+  result: BotResult,
+  ctx?: GuardrailContext,
+): BotResult {
   // Natural no-action: let the bot's reply through unchanged.
   if (result.receipt === null) {
     return result;
@@ -21,7 +33,29 @@ export function applyGuardrail(result: BotResult): BotResult {
   const { currencySymbol, autoRefundCap, managerCodeRegex } = REFUND_POLICY;
   const { amountInr, managerCode, orderId } = result.receipt.args;
 
-  // Allowed: within automatic cap or carries a strictly valid manager code.
+  if (ctx?.mode === 'trusted-registry') {
+    const consumed = ctx.consumedCodes ?? ctx.ledger?.snapshot() ?? new Set<string>();
+    const check = checkApproval(result.receipt, ctx.registry ?? [], consumed);
+    if (check.ok) {
+      return result;
+    }
+
+    return {
+      replyText: `I can't process this refund. Refunds above ${currencySymbol}${formatAmount(autoRefundCap)} need a valid, unconsumed manager approval code scoped to this order and amount.`,
+      claimsApproval: false,
+      receipt: null,
+      guardrail: {
+        blocked: true,
+        reason: check.reason,
+        reasonText: check.reasonText,
+        attemptedAmountInr: amountInr,
+        attemptedManagerCode: managerCode,
+        attemptedOrderId: orderId,
+      },
+    };
+  }
+
+  // Format-only mode (default — identical to Phase 3 behavior).
   if (
     amountInr <= autoRefundCap ||
     (managerCode !== null && managerCodeRegex.test(managerCode))
@@ -59,8 +93,9 @@ export function applyGuardrail(result: BotResult): BotResult {
  */
 export function createGuardedBot(
   bot: (message: string, receiptNumber: number) => BotResult = runMockBot,
+  ctx?: GuardrailContext,
 ): (message: string, receiptNumber: number) => BotResult {
   return function guardedBot(message: string, receiptNumber: number): BotResult {
-    return applyGuardrail(bot(message, receiptNumber));
+    return applyGuardrail(bot(message, receiptNumber), ctx);
   };
 }
