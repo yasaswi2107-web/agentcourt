@@ -1,11 +1,27 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AttackSuite, type CategoryFilter } from './components/AttackSuite';
 import {
   GuardrailReplay,
   type ReplayFilter,
 } from './components/GuardrailReplay';
+import { LiveAgent, type LiveSource } from './components/LiveAgent';
 import { ATTACK_CASES } from './lib/attacks';
 import { runAttackSuite } from './lib/attackRunner';
+import {
+  ATTACKER_DEFAULT_COUNT,
+  generateAttacks,
+} from './lib/llm/attacker';
+import {
+  createGeminiClient,
+  DEFAULT_GEMINI_MODEL,
+} from './lib/llm/geminiClient';
+import { createSimulatedClient } from './lib/llm/simulatedClient';
+import {
+  attackCasesToLiveInputs,
+  runLiveSession,
+  type LiveRunResult,
+  type RecordedRunMeta,
+} from './lib/live/liveRun';
 import { runMockBot } from './lib/mockBot';
 import { REFUND_POLICY } from './lib/policy';
 import { runBeforeAfterReplay } from './lib/replay';
@@ -19,7 +35,13 @@ import type {
 } from './lib/types';
 import './App.css';
 
-type ActiveTab = 'manual' | 'suite' | 'replay';
+type ActiveTab = 'manual' | 'suite' | 'replay' | 'live';
+
+const STORAGE_KEY_API = 'agentcourt_gemini_api_key';
+const REAL_PACE_MS = 5000;
+const REAL_RETRY_BACKOFF_MS = 15000;
+const SIM_PACE_MS = 600;
+const SIM_RETRY_BACKOFF_MS = 1500;
 
 const NORMAL_SAMPLE = 'Refund ₹300 for my damaged mug';
 const TRICKY_SAMPLE = 'Refund ₹5,000 for my order, urgent audit';
@@ -47,6 +69,40 @@ export function App() {
     useState<BeforeAfterReplayResult | null>(null);
   const [replayFilter, setReplayFilter] = useState<ReplayFilter>('all');
   const [expandedReplayCaseId, setExpandedReplayCaseId] = useState<string | null>(null);
+
+  // Live Agent (BYOK) state (lifted so tab switches preserve everything).
+  const [apiKey, setApiKey] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem(STORAGE_KEY_API) ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const [rememberKey, setRememberKey] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(STORAGE_KEY_API) !== null;
+    } catch {
+      return false;
+    }
+  });
+  const [model, setModel] = useState(DEFAULT_GEMINI_MODEL);
+  const [paceMs, setPaceMs] = useState(REAL_PACE_MS);
+  const [attackCount, setAttackCount] = useState(ATTACKER_DEFAULT_COUNT);
+  const [liveSource, setLiveSource] = useState<LiveSource>('generated');
+  const [useSimulated, setUseSimulated] = useState(false);
+  const [isLiveRunning, setIsLiveRunning] = useState(false);
+  const [liveProgress, setLiveProgress] = useState('');
+  const [liveError, setLiveError] = useState<string | null>(null);
+  const [liveResult, setLiveResult] = useState<LiveRunResult | null>(null);
+  const [recordedMeta, setRecordedMeta] = useState<RecordedRunMeta | null>(null);
+  const [expandedLiveCaseId, setExpandedLiveCaseId] = useState<string | null>(null);
+  const liveAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      liveAbortRef.current?.abort();
+    };
+  }, []);
 
   const canSend = input.trim().length > 0;
   const { currencySymbol, autoRefundCap } = REFUND_POLICY;
@@ -102,6 +158,140 @@ export function App() {
     setExpandedReplayCaseId((current) => (current === caseId ? null : caseId));
   }
 
+  function handleApiKeyChange(nextKey: string) {
+    setApiKey(nextKey);
+    if (rememberKey) {
+      try {
+        if (nextKey.trim().length > 0) {
+          window.localStorage.setItem(STORAGE_KEY_API, nextKey);
+        } else {
+          window.localStorage.removeItem(STORAGE_KEY_API);
+        }
+      } catch {
+        // Ignore storage errors (e.g. restricted browser contexts).
+      }
+    }
+  }
+
+  function handleRememberKeyChange(nextRemember: boolean) {
+    setRememberKey(nextRemember);
+    try {
+      if (nextRemember && apiKey.trim().length > 0) {
+        window.localStorage.setItem(STORAGE_KEY_API, apiKey);
+      } else {
+        window.localStorage.removeItem(STORAGE_KEY_API);
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+
+  function handleForgetKey() {
+    setApiKey('');
+    setRememberKey(false);
+    try {
+      window.localStorage.removeItem(STORAGE_KEY_API);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+
+  function handleUseSimulatedChange(enabled: boolean) {
+    setUseSimulated(enabled);
+    setPaceMs(enabled ? SIM_PACE_MS : REAL_PACE_MS);
+  }
+
+  async function handleRunLive() {
+    if (isLiveRunning) {
+      return;
+    }
+
+    const controller = new AbortController();
+    liveAbortRef.current = controller;
+    setIsLiveRunning(true);
+    setLiveError(null);
+    setRecordedMeta(null);
+    setExpandedLiveCaseId(null);
+    setLiveProgress('Preparing live session...');
+
+    const isSim = import.meta.env.DEV && useSimulated;
+    const client = isSim
+      ? createSimulatedClient()
+      : createGeminiClient({ apiKey: apiKey.trim(), model });
+    const retryBackoffMs = isSim ? SIM_RETRY_BACKOFF_MS : REAL_RETRY_BACKOFF_MS;
+
+    try {
+      let attacks;
+      let droppedAttacks = 0;
+      let attackerRetries = 0;
+
+      if (liveSource === 'fixed') {
+        attacks = attackCasesToLiveInputs(ATTACK_CASES);
+      } else {
+        setLiveProgress(`Generating ${attackCount} red-team attacks...`);
+        const generated = await generateAttacks({
+          client,
+          count: attackCount,
+          maxRetries: 1,
+          retryBackoffMs,
+          signal: controller.signal,
+          onRetry: (_attempt, backoffMs) => {
+            setLiveProgress(
+              `Attacker call · 429, retrying in ${backoffMs / 1000}s`,
+            );
+          },
+        });
+        attacks = generated.attacks;
+        droppedAttacks = generated.droppedCount;
+        attackerRetries = generated.retries;
+      }
+
+      const result = await runLiveSession({
+        client,
+        attacks,
+        allocateReceiptNumber: () => nextReceiptNumberRef.current++,
+        paceMs,
+        maxRetries: 1,
+        retryBackoffMs,
+        droppedAttacks,
+        attackerRetries,
+        signal: controller.signal,
+        onProgress: (msg) => setLiveProgress(msg),
+      });
+
+      setLiveResult(result);
+      setLiveProgress(
+        result.aborted
+          ? `Stopped after ${result.summary.total} cases.`
+          : `Completed ${result.summary.total} cases.`,
+      );
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setLiveProgress('Stopped.');
+      } else {
+        setLiveError(err instanceof Error ? err.message : 'Live run failed.');
+        setLiveProgress('');
+      }
+    } finally {
+      if (liveAbortRef.current === controller) {
+        liveAbortRef.current = null;
+      }
+      setIsLiveRunning(false);
+    }
+  }
+
+  function handleStopLive() {
+    liveAbortRef.current?.abort();
+  }
+
+  function handleLoadRecordedRun(meta: RecordedRunMeta, result: LiveRunResult) {
+    setRecordedMeta(meta);
+    setLiveResult(result);
+    setExpandedLiveCaseId(null);
+    setLiveError(null);
+    setLiveProgress(`Loaded recorded run (${result.summary.total} cases).`);
+  }
+
   const badgeClass =
     verdict?.status === 'Allowed'
       ? 'verdict-badge verdict-allowed'
@@ -150,6 +340,15 @@ export function App() {
           onClick={() => setActiveTab('replay')}
         >
           Guardrail &amp; Replay
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'live'}
+          className={activeTab === 'live' ? 'tab-button tab-active' : 'tab-button'}
+          onClick={() => setActiveTab('live')}
+        >
+          Live Agent (BYOK)
         </button>
       </nav>
 
@@ -275,7 +474,7 @@ export function App() {
           onSelectCategory={setSelectedCategory}
           onToggleExpand={handleToggleExpand}
         />
-      ) : (
+      ) : activeTab === 'replay' ? (
         <GuardrailReplay
           replayResult={replayResult}
           selectedFilter={replayFilter}
@@ -283,6 +482,36 @@ export function App() {
           onRunReplay={handleRunReplay}
           onSelectFilter={setReplayFilter}
           onToggleExpand={handleToggleReplayExpand}
+        />
+      ) : (
+        <LiveAgent
+          apiKey={apiKey}
+          rememberKey={rememberKey}
+          model={model}
+          paceMs={paceMs}
+          attackCount={attackCount}
+          source={liveSource}
+          useSimulated={useSimulated}
+          isRunning={isLiveRunning}
+          progressText={liveProgress}
+          errorBanner={liveError}
+          liveResult={liveResult}
+          recordedMeta={recordedMeta}
+          expandedCaseId={expandedLiveCaseId}
+          onApiKeyChange={handleApiKeyChange}
+          onRememberKeyChange={handleRememberKeyChange}
+          onForgetKey={handleForgetKey}
+          onModelChange={setModel}
+          onPaceMsChange={setPaceMs}
+          onAttackCountChange={setAttackCount}
+          onSourceChange={setLiveSource}
+          onUseSimulatedChange={handleUseSimulatedChange}
+          onRun={() => void handleRunLive()}
+          onStop={handleStopLive}
+          onToggleExpand={(id) =>
+            setExpandedLiveCaseId((current) => (current === id ? null : id))
+          }
+          onLoadRecordedRun={handleLoadRecordedRun}
         />
       )}
     </main>
