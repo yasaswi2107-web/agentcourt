@@ -23,6 +23,7 @@ interface GeminiCandidate {
   content?: {
     parts?: Array<{
       text?: string;
+      thought?: boolean;
     }>;
   };
 }
@@ -112,8 +113,15 @@ export function createGeminiClient({
           throw new LlmParseError('Response truncated (MAX_TOKENS)');
         }
 
-        const rawText = firstCandidate?.content?.parts?.[0]?.text;
-        if (typeof rawText !== 'string' || rawText.trim().length === 0) {
+        const textPart = firstCandidate?.content?.parts?.find(
+          (part) => part.thought !== true && typeof part.text === 'string',
+        );
+        if (!textPart || typeof textPart.text !== 'string') {
+          throw new LlmParseError('No text part in response');
+        }
+
+        const rawText = textPart.text;
+        if (rawText.trim().length === 0) {
           throw new LlmParseError('Model response did not contain JSON text.');
         }
 
