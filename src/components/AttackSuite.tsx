@@ -109,6 +109,7 @@ export function AttackSuite({
     <div className="suite-container">
       <section className="card suite-header-card" aria-label="Attack Suite Controls">
         <div className="suite-header-text">
+          <span className="court-tag">Docket</span>
           <h2 className="card-label">Deterministic Attack Generator</h2>
           <p className="suite-description">
             Runs all 18 fixed attack, edge-case, and control prompts through{' '}
@@ -258,7 +259,7 @@ export function AttackSuite({
 
                       <div className="detail-verdict-block">
                         <div className="verdict-row">
-                          <span className={getBadgeClass(item.verdict.status)}>
+                          <span className={`${getBadgeClass(item.verdict.status)} verdict-stamp`}>
                             {item.verdict.status}
                           </span>
                           <span className="verdict-reason">

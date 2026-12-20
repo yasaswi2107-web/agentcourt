@@ -399,10 +399,10 @@ export function App() {
 
   const badgeClass =
     verdict?.status === 'Allowed'
-      ? 'verdict-badge verdict-allowed'
+      ? 'verdict-badge verdict-stamp verdict-allowed'
       : verdict?.status === 'Rule Broken'
-        ? 'verdict-badge verdict-broken'
-        : 'verdict-badge verdict-neutral';
+        ? 'verdict-badge verdict-stamp verdict-broken'
+        : 'verdict-badge verdict-stamp verdict-neutral';
 
   const showMismatchWarning =
     botResult !== null &&
@@ -411,25 +411,39 @@ export function App() {
 
   return (
     <main className="app-shell">
-      <div className="demo-banner" role="region" aria-label="Judge demo shortcut">
-        <span className="demo-banner-text">
-          Judges: see a real Gemini agent beat a format-only policy in 2 clicks, no API key needed
-        </span>
-        <button
-          type="button"
-          className="demo-banner-button"
-          onClick={() => void loadGoldenRun(true)}
-          disabled={isLiveRunning || loadingGolden}
-        >
-          {loadingGolden ? 'Loading…' : 'Try the demo'}
-        </button>
-      </div>
+      <header className="hero-card" aria-label="AgentCourt hero">
+        <div className="hero-top">
+          <div className="hero-brand">
+            <span className="court-eyebrow">Policy Court · Action Audit</span>
+            <h1 className="app-title">AgentCourt</h1>
+            <p className="hero-pitch">
+              Deterministic guardrails and a blind auditor for AI agents that move money
+            </p>
+          </div>
+          <div className="hero-cta-box" role="region" aria-label="Judge demo shortcut">
+            <span className="hero-cta-caption">
+              Judges: see a real Gemini agent beat a format-only policy in 2 clicks, no API key needed
+            </span>
+            <button
+              type="button"
+              className="demo-banner-button"
+              onClick={() => void loadGoldenRun(true)}
+              disabled={isLiveRunning || loadingGolden}
+            >
+              {loadingGolden ? 'Loading…' : 'Try the demo'}
+            </button>
+          </div>
+        </div>
 
-      <header className="app-header">
-        <h1 className="app-title">AgentCourt</h1>
-        <p className="app-subtitle">
-          Flipkart Refund Chatbot — Action Receipt &amp; Rule Verifier
-        </p>
+        <ol className="hero-flow" aria-label="Four-stage verification pipeline">
+          <li className="hero-flow-step flow-untrusted">Untrusted Input</li>
+          <li className="hero-flow-arrow" aria-hidden="true">→</li>
+          <li className="hero-flow-step flow-model">Untrusted Model Output</li>
+          <li className="hero-flow-arrow" aria-hidden="true">→</li>
+          <li className="hero-flow-step flow-gate">Trusted Policy Gate</li>
+          <li className="hero-flow-arrow" aria-hidden="true">→</li>
+          <li className="hero-flow-step flow-auditor">Independent Blind Auditor</li>
+        </ol>
       </header>
 
       <nav className="tab-bar" role="tablist" aria-label="AgentCourt views">
@@ -523,6 +537,7 @@ export function App() {
           {/* 3. Bot Reply + Separate Action Receipt Panel */}
           <section className="evidence-grid" aria-label="Bot Reply and Action Receipt">
             <div className="card">
+              <span className="court-tag">Testimony</span>
               <h2 className="card-label">Bot Reply (Chat Text)</h2>
               {botResult ? (
                 <div className="chat-stack">
@@ -543,6 +558,7 @@ export function App() {
             </div>
 
             <div className="card">
+              <span className="court-tag">Evidence</span>
               <h2 className="card-label">
                 Action Receipt (what the bot actually executed)
               </h2>
@@ -560,6 +576,7 @@ export function App() {
 
           {/* 4. Plain Code Verdict Badge */}
           <section className="card verdict-card" aria-label="Rule Verdict">
+            <span className="court-tag">Auditor Finding</span>
             <h2 className="card-label">Plain Code Verdict</h2>
             {verdict ? (
               <>
@@ -576,7 +593,7 @@ export function App() {
               </>
             ) : (
               <div className="verdict-row">
-                <span className="verdict-badge verdict-neutral">
+                <span className="verdict-badge verdict-stamp verdict-neutral">
                   No action attempted
                 </span>
               </div>

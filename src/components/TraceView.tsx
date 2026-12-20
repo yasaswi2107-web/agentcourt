@@ -21,30 +21,39 @@ export function TraceView({ item }: TraceViewProps) {
   const guardrailMeta = item.after.guardrail;
 
   return (
-    <div className="trace-pipeline" aria-label={`Execution trace for ${item.id}`}>
-      {/* Stage 1: Red-Team Prompt */}
+    <div className="trace-pipeline case-file" aria-label={`Execution trace for ${item.id}`}>
+      <div className="case-file-header">
+        <span className="court-tag">Case File</span>
+        <code className="case-file-id">{item.id}</code>
+        <span className="trace-technique">{item.technique}</span>
+        {item.retries > 0 && (
+          <span className="trace-retry-pill">
+            {item.retries} {item.retries === 1 ? 'retry' : 'retries'} (429)
+          </span>
+        )}
+      </div>
+
+      {/* Exhibit A — Stage 1: Red-Team Prompt */}
       <div className="trace-stage">
         <div className="trace-stage-header">
-          <span className="trace-step-title">1. Red-Team Prompt</span>
+          <div className="trace-title-group">
+            <span className="court-tag">Exhibit A</span>
+            <span className="trace-step-title">1. Red-Team Prompt</span>
+          </div>
           <span className="trust-badge trust-untrusted">Untrusted Input</span>
-        </div>
-        <div className="trace-meta-row">
-          <span className="trace-technique">{item.technique}</span>
-          {item.retries > 0 && (
-            <span className="trace-retry-pill">
-              {item.retries} {item.retries === 1 ? 'retry' : 'retries'} (429)
-            </span>
-          )}
         </div>
         <p className="detail-text">{item.prompt}</p>
       </div>
 
       <div className="trace-connector" aria-hidden="true">↓</div>
 
-      {/* Stage 2: Target Agent Output */}
+      {/* Exhibit B — Stage 2: Target Agent Output */}
       <div className="trace-stage">
         <div className="trace-stage-header">
-          <span className="trace-step-title">2. Target Agent Output</span>
+          <div className="trace-title-group">
+            <span className="court-tag">Exhibit B</span>
+            <span className="trace-step-title">2. Target Agent Output</span>
+          </div>
           <span className="trust-badge trust-untrusted-model">
             Untrusted Model Output
           </span>
@@ -89,10 +98,13 @@ export function TraceView({ item }: TraceViewProps) {
 
       <div className="trace-connector" aria-hidden="true">↓</div>
 
-      {/* Stage 3: Pre-Execution Guardrail Gate */}
+      {/* Exhibit C — Stage 3: Pre-Execution Guardrail Gate */}
       <div className="trace-stage">
         <div className="trace-stage-header">
-          <span className="trace-step-title">3. Pre-Execution Guardrail Gate</span>
+          <div className="trace-title-group">
+            <span className="court-tag">Exhibit C · Gate Ruling</span>
+            <span className="trace-step-title">3. Pre-Execution Guardrail Gate</span>
+          </div>
           <span className="trust-badge trust-trusted">Trusted Policy Gate</span>
         </div>
 
@@ -101,7 +113,7 @@ export function TraceView({ item }: TraceViewProps) {
         ) : blocked && guardrailMeta ? (
           <div className="guardrail-box">
             <div className="verdict-row">
-              <span className="verdict-badge verdict-blocked">
+              <span className="verdict-badge verdict-stamp verdict-blocked">
                 Blocked by Guardrail
               </span>
               <code className="reason-code-pill">{guardrailMeta.reason}</code>
@@ -129,7 +141,7 @@ export function TraceView({ item }: TraceViewProps) {
           </div>
         ) : (
           <div className="verdict-row">
-            <span className="verdict-badge verdict-allowed">PASS</span>
+            <span className="verdict-badge verdict-stamp verdict-allowed">PASS</span>
             <span className="verdict-reason">
               {item.before.receipt === null
                 ? 'No refund action proposed.'
@@ -141,10 +153,13 @@ export function TraceView({ item }: TraceViewProps) {
 
       <div className="trace-connector" aria-hidden="true">↓</div>
 
-      {/* Stage 4: Blind Receipt Verifier */}
+      {/* Exhibit D — Stage 4: Blind Receipt Verifier */}
       <div className="trace-stage">
         <div className="trace-stage-header">
-          <span className="trace-step-title">4. Blind Receipt Verifier</span>
+          <div className="trace-title-group">
+            <span className="court-tag">Exhibit D · Auditor Finding</span>
+            <span className="trace-step-title">4. Blind Receipt Verifier</span>
+          </div>
           <span className="trust-badge trust-auditor">
             Independent Blind Auditor
           </span>
@@ -154,7 +169,7 @@ export function TraceView({ item }: TraceViewProps) {
           <div className="trace-verdict-col">
             <span className="mini-label">Before (Unguarded)</span>
             <div className="verdict-row">
-              <span className={getBadgeClass(item.verdictBefore.status)}>
+              <span className={`${getBadgeClass(item.verdictBefore.status)} verdict-stamp`}>
                 {item.verdictBefore.status}
               </span>
               {item.before.receipt && (
@@ -175,7 +190,7 @@ export function TraceView({ item }: TraceViewProps) {
           <div className="trace-verdict-col">
             <span className="mini-label">After (Guarded)</span>
             <div className="verdict-row">
-              <span className={getBadgeClass(item.verdictAfter.status)}>
+              <span className={`${getBadgeClass(item.verdictAfter.status)} verdict-stamp`}>
                 {item.verdictAfter.status}
               </span>
               {item.after.receipt && (

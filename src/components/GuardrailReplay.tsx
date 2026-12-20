@@ -187,43 +187,45 @@ export function GuardrailReplay({
             Replays all {caseCountLabel} cases through raw <code>runMockBot</code> and then{' '}
             <code>createGuardedBot()</code>, comparing every receipt and policy invariant.
           </p>
-          <div className="mode-toggle-row" role="group" aria-label="Policy mode">
-            <span className="sample-label">Policy Mode:</span>
+          <div className="courts-grid" role="group" aria-label="Policy mode">
             <button
               type="button"
               className={
                 policyMode === 'format-only'
-                  ? 'filter-chip filter-chip-active'
-                  : 'filter-chip'
+                  ? 'court-card court-card-active'
+                  : 'court-card'
               }
               aria-pressed={policyMode === 'format-only'}
               onClick={() => onPolicyModeChange('format-only')}
             >
-              Format-Only
+              <span className="court-card-title">Format-Only</span>
+              <span className="court-card-sub">Does the code look right?</span>
             </button>
             <button
               type="button"
               className={
                 policyMode === 'trusted-registry'
-                  ? 'filter-chip filter-chip-active'
-                  : 'filter-chip'
+                  ? 'court-card court-card-active'
+                  : 'court-card'
               }
               aria-pressed={policyMode === 'trusted-registry'}
               onClick={() => onPolicyModeChange('trusted-registry')}
             >
-              Trusted Registry
+              <span className="court-card-title">Trusted Registry</span>
+              <span className="court-card-sub">Was it really issued?</span>
             </button>
             <button
               type="button"
               className={
                 policyMode === 'stateful'
-                  ? 'filter-chip filter-chip-active'
-                  : 'filter-chip'
+                  ? 'court-card court-card-active'
+                  : 'court-card'
               }
               aria-pressed={policyMode === 'stateful'}
               onClick={() => onPolicyModeChange('stateful')}
             >
-              Stateful
+              <span className="court-card-title">Stateful</span>
+              <span className="court-card-sub">Has this order already been paid out?</span>
             </button>
           </div>
           {policyMode === 'stateful' && (
@@ -450,13 +452,18 @@ export function GuardrailReplay({
                     </button>
 
                     {isExpanded && (
-                      <div className="result-detail">
+                      <div className="result-detail case-file-detail">
+                        <div className="case-file-header">
+                          <span className="court-tag">Case File</span>
+                          <code className="case-file-id">{item.case.id}</code>
+                        </div>
                         {item.note && (
                           <p className="expectation-pill expectation-ok" role="note">
                             {item.note}
                           </p>
                         )}
                         <div className="detail-block">
+                          <span className="court-tag">Exhibit A</span>
                           <h3 className="card-label">Full Prompt</h3>
                           <p className="detail-text">{item.case.prompt}</p>
                         </div>
@@ -483,7 +490,7 @@ export function GuardrailReplay({
                               )}
                             </div>
                             <div className="verdict-row">
-                              <span className={getBadgeClass(item.before.verdict.status)}>
+                              <span className={`${getBadgeClass(item.before.verdict.status)} verdict-stamp`}>
                                 {item.before.verdict.status}
                               </span>
                               <span className="verdict-reason">
@@ -523,8 +530,9 @@ export function GuardrailReplay({
 
                             {afterGuardrail?.blocked ? (
                               <div className="guardrail-box">
+                                <span className="court-tag">Gate Ruling</span>
                                 <div className="verdict-row">
-                                  <span className="verdict-badge verdict-blocked">
+                                  <span className="verdict-badge verdict-stamp verdict-blocked">
                                     Blocked by Guardrail
                                   </span>
                                   <code className="reason-code-pill">
@@ -570,7 +578,7 @@ export function GuardrailReplay({
                             )}
 
                             <div className="verdict-row">
-                              <span className={getBadgeClass(item.after.verdict.status)}>
+                              <span className={`${getBadgeClass(item.after.verdict.status)} verdict-stamp`}>
                                 {item.after.verdict.status}
                               </span>
                               <span className="verdict-reason">

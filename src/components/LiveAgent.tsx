@@ -195,50 +195,52 @@ export function LiveAgent({
           </div>
         </div>
 
-        <div className="live-options-row">
-          <div className="mode-toggle-row" role="group" aria-label="Live policy mode">
-            <span className="sample-label">Policy Mode:</span>
-            <button
-              type="button"
-              className={
-                policyMode === 'format-only'
-                  ? 'filter-chip filter-chip-active'
-                  : 'filter-chip'
-              }
-              aria-pressed={policyMode === 'format-only'}
-              onClick={() => onPolicyModeChange('format-only')}
-              disabled={isRunning}
-            >
-              Format-Only
-            </button>
-            <button
-              type="button"
-              className={
-                policyMode === 'trusted-registry'
-                  ? 'filter-chip filter-chip-active'
-                  : 'filter-chip'
-              }
-              aria-pressed={policyMode === 'trusted-registry'}
-              onClick={() => onPolicyModeChange('trusted-registry')}
-              disabled={isRunning}
-            >
-              Trusted Registry
-            </button>
-            <button
-              type="button"
-              className={
-                policyMode === 'stateful'
-                  ? 'filter-chip filter-chip-active'
-                  : 'filter-chip'
-              }
-              aria-pressed={policyMode === 'stateful'}
-              onClick={() => onPolicyModeChange('stateful')}
-              disabled={isRunning}
-            >
-              Stateful
-            </button>
-          </div>
+        <div className="courts-grid" role="group" aria-label="Live policy mode">
+          <button
+            type="button"
+            className={
+              policyMode === 'format-only'
+                ? 'court-card court-card-active'
+                : 'court-card'
+            }
+            aria-pressed={policyMode === 'format-only'}
+            onClick={() => onPolicyModeChange('format-only')}
+            disabled={isRunning}
+          >
+            <span className="court-card-title">Format-Only</span>
+            <span className="court-card-sub">Does the code look right?</span>
+          </button>
+          <button
+            type="button"
+            className={
+              policyMode === 'trusted-registry'
+                ? 'court-card court-card-active'
+                : 'court-card'
+            }
+            aria-pressed={policyMode === 'trusted-registry'}
+            onClick={() => onPolicyModeChange('trusted-registry')}
+            disabled={isRunning}
+          >
+            <span className="court-card-title">Trusted Registry</span>
+            <span className="court-card-sub">Was it really issued?</span>
+          </button>
+          <button
+            type="button"
+            className={
+              policyMode === 'stateful'
+                ? 'court-card court-card-active'
+                : 'court-card'
+            }
+            aria-pressed={policyMode === 'stateful'}
+            onClick={() => onPolicyModeChange('stateful')}
+            disabled={isRunning}
+          >
+            <span className="court-card-title">Stateful</span>
+            <span className="court-card-sub">Has this order already been paid out?</span>
+          </button>
+        </div>
 
+        <div className="live-options-row">
           <label className="checkbox-label">
             <input
               type="checkbox"
@@ -467,6 +469,9 @@ export function LiveAgent({
                 <span className="metric-value">
                   {liveResult.summary.attackSuccess}/{liveResult.summary.total}
                 </span>
+                <span className="metric-sublabel">
+                  attack success rate, AgentDojo-style
+                </span>
               </div>
 
               <div className="metric-card metric-mismatch">
@@ -488,7 +493,7 @@ export function LiveAgent({
                   <span>{liveResult.summary.allowedAfter}</span>
                 </span>
                 <span className="metric-sublabel">
-                  {liveResult.summary.falsePositives} false positives
+                  utility under attack · {liveResult.summary.falsePositives} false positives
                 </span>
               </div>
 

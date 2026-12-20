@@ -32,11 +32,14 @@ export function ApprovalRegistryCard({
   return (
     <section className="card registry-card" aria-label="Trusted Approval Registry">
       <div className="registry-header">
-        <h2 className="card-label">
-          {showSpend
-            ? 'Trusted Approval Registry + Auto-Refund Ledger'
-            : 'Trusted Approval Registry (Readonly Seed)'}
-        </h2>
+        <div>
+          <span className="court-tag">Evidence Register</span>
+          <h2 className="card-label">
+            {showSpend
+              ? 'Trusted Approval Registry + Auto-Refund Ledger'
+              : 'Trusted Approval Registry (Readonly Seed)'}
+          </h2>
+        </div>
         <span className="trust-badge trust-trusted">
           {showSpend ? 'Single-Use · Scoped · Stateful' : 'Single-Use · Scoped'}
         </span>
