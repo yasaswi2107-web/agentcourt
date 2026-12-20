@@ -1,5 +1,7 @@
 # AgentCourt
 
+**Live demo:** https://agentcourt-peach.vercel.app
+
 Deterministic pre-execution guardrail and blind receipt verifier for AI tool-calling agents — inspired by **CaMeL** and **Progent**.
 
 Instead of trusting what a chatbot *says*, AgentCourt inspects the structured **Action Receipt** (`issue_refund`) the bot actually tried to execute, enforces policy in plain TypeScript **before** execution, and audits every outcome with an independent verifier.

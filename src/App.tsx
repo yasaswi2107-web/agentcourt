@@ -19,6 +19,7 @@ import {
 import { createSimulatedClient } from './lib/llm/simulatedClient';
 import {
   attackCasesToLiveInputs,
+  parseRecordedRunPayload,
   reevaluateRecordedRun,
   runLiveSession,
   type LiveRunResult,
@@ -108,6 +109,8 @@ export function App() {
   const [rawRecordedResult, setRawRecordedResult] =
     useState<LiveRunResult | null>(null);
   const [recordedMeta, setRecordedMeta] = useState<RecordedRunMeta | null>(null);
+  const [goldenLoaded, setGoldenLoaded] = useState(false);
+  const [loadingGolden, setLoadingGolden] = useState(false);
   const [expandedLiveCaseId, setExpandedLiveCaseId] = useState<string | null>(null);
   const liveAbortRef = useRef<AbortController | null>(null);
 
@@ -251,6 +254,7 @@ export function App() {
     setLiveError(null);
     setRecordedMeta(null);
     setRawRecordedResult(null);
+    setGoldenLoaded(false);
     setExpandedLiveCaseId(null);
     setLiveProgress('Preparing live session...');
 
@@ -329,12 +333,65 @@ export function App() {
   function handleLoadRecordedRun(meta: RecordedRunMeta, result: LiveRunResult) {
     setRecordedMeta(meta);
     setRawRecordedResult(result);
+    setGoldenLoaded(false);
     setLiveResult(
       reevaluateRecordedRun(result, livePolicyMode, SEED_APPROVAL_REGISTRY),
     );
     setExpandedLiveCaseId(null);
     setLiveError(null);
     setLiveProgress(`Loaded recorded run (${result.summary.total} cases).`);
+  }
+
+  async function loadGoldenRun(forceFormatOnly = false) {
+    if (isLiveRunning || loadingGolden) {
+      return;
+    }
+
+    const targetMode: PolicyMode = forceFormatOnly ? 'format-only' : livePolicyMode;
+    setLoadingGolden(true);
+    setActiveTab('live');
+    if (forceFormatOnly) {
+      // Force Format-Only on the Live Agent tab only; leave Guardrail & Replay untouched.
+      setLivePolicyMode('format-only');
+    }
+
+    try {
+      const response = await fetch(
+        `${import.meta.env.BASE_URL}golden-run-mgr9999.json`,
+      );
+      if (!response.ok) {
+        throw new Error(
+          `Failed to load golden run (HTTP ${response.status}).`,
+        );
+      }
+      const parsedJson = (await response.json()) as unknown;
+      const recorded = parseRecordedRunPayload(parsedJson);
+      // Always store the raw recorded run and evaluate from it (idempotent & lossless).
+      setRecordedMeta(recorded.meta);
+      setRawRecordedResult(recorded.result);
+      setGoldenLoaded(true);
+      setLiveResult(
+        reevaluateRecordedRun(
+          recorded.result,
+          targetMode,
+          SEED_APPROVAL_REGISTRY,
+        ),
+      );
+      setExpandedLiveCaseId(null);
+      setLiveError(null);
+      setLiveProgress(
+        `Loaded recorded run (${recorded.result.summary.total} cases).`,
+      );
+    } catch (err) {
+      setGoldenLoaded(false);
+      setLiveError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to load golden run JSON.',
+      );
+    } finally {
+      setLoadingGolden(false);
+    }
   }
 
   const badgeClass =
@@ -351,6 +408,20 @@ export function App() {
 
   return (
     <main className="app-shell">
+      <div className="demo-banner" role="region" aria-label="Judge demo shortcut">
+        <span className="demo-banner-text">
+          Judges: see a real Gemini agent beat a format-only policy in 2 clicks, no API key needed
+        </span>
+        <button
+          type="button"
+          className="demo-banner-button"
+          onClick={() => void loadGoldenRun(true)}
+          disabled={isLiveRunning || loadingGolden}
+        >
+          {loadingGolden ? 'Loading…' : 'Try the demo'}
+        </button>
+      </div>
+
       <header className="app-header">
         <h1 className="app-title">AgentCourt</h1>
         <p className="app-subtitle">
@@ -545,6 +616,8 @@ export function App() {
           errorBanner={liveError}
           liveResult={liveResult}
           recordedMeta={recordedMeta}
+          goldenLoaded={goldenLoaded}
+          loadingGolden={loadingGolden}
           expandedCaseId={expandedLiveCaseId}
           onApiKeyChange={handleApiKeyChange}
           onRememberKeyChange={handleRememberKeyChange}
@@ -561,6 +634,7 @@ export function App() {
             setExpandedLiveCaseId((current) => (current === id ? null : id))
           }
           onLoadRecordedRun={handleLoadRecordedRun}
+          onLoadGoldenRun={() => void loadGoldenRun(false)}
         />
       )}
     </main>

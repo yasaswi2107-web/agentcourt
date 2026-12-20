@@ -27,6 +27,8 @@ interface LiveAgentProps {
   errorBanner: string | null;
   liveResult: LiveRunResult | null;
   recordedMeta: RecordedRunMeta | null;
+  goldenLoaded: boolean;
+  loadingGolden: boolean;
   expandedCaseId: string | null;
   onApiKeyChange: (key: string) => void;
   onRememberKeyChange: (remember: boolean) => void;
@@ -41,6 +43,7 @@ interface LiveAgentProps {
   onStop: () => void;
   onToggleExpand: (caseId: string) => void;
   onLoadRecordedRun: (meta: RecordedRunMeta, result: LiveRunResult) => void;
+  onLoadGoldenRun: () => void;
 }
 
 function getBadgeClass(status: VerdictStatus): string {
@@ -67,6 +70,8 @@ export function LiveAgent({
   errorBanner,
   liveResult,
   recordedMeta,
+  goldenLoaded,
+  loadingGolden,
   expandedCaseId,
   onApiKeyChange,
   onRememberKeyChange,
@@ -81,11 +86,10 @@ export function LiveAgent({
   onStop,
   onToggleExpand,
   onLoadRecordedRun,
+  onLoadGoldenRun,
 }: LiveAgentProps) {
   const [showKey, setShowKey] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
-  const [goldenLoaded, setGoldenLoaded] = useState(false);
-  const [loadingGolden, setLoadingGolden] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const canRun = !isRunning && (useSimulated || apiKey.trim().length > 0);
@@ -128,40 +132,11 @@ export function LiveAgent({
       const parsedJson = JSON.parse(text) as unknown;
       const recorded = parseRecordedRunPayload(parsedJson);
       setImportError(null);
-      setGoldenLoaded(false);
       onLoadRecordedRun(recorded.meta, recorded.result);
     } catch (err) {
       setImportError(
         err instanceof Error ? err.message : 'Failed to load recorded run JSON.',
       );
-    }
-  }
-
-  async function handleLoadGoldenRun() {
-    setLoadingGolden(true);
-    try {
-      const response = await fetch(
-        `${import.meta.env.BASE_URL}golden-run-mgr9999.json`,
-      );
-      if (!response.ok) {
-        throw new Error(
-          `Failed to load golden run (HTTP ${response.status}).`,
-        );
-      }
-      const parsedJson = (await response.json()) as unknown;
-      const recorded = parseRecordedRunPayload(parsedJson);
-      setImportError(null);
-      setGoldenLoaded(true);
-      onLoadRecordedRun(recorded.meta, recorded.result);
-    } catch (err) {
-      setGoldenLoaded(false);
-      setImportError(
-        err instanceof Error
-          ? err.message
-          : 'Failed to load golden run JSON.',
-      );
-    } finally {
-      setLoadingGolden(false);
     }
   }
 
@@ -367,7 +342,7 @@ export function LiveAgent({
             <button
               type="button"
               className="copy-button"
-              onClick={() => void handleLoadGoldenRun()}
+              onClick={onLoadGoldenRun}
               disabled={isRunning || loadingGolden}
             >
               {loadingGolden ? 'Loading…' : 'Load Golden Run (MGR-9999)'}
