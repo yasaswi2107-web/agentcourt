@@ -49,8 +49,9 @@ function extractAmountInr(message: string): number | null {
     .replace(MANAGER_CODE_PATTERN, ' ');
 
   // First preference: number attached to a currency marker (₹, Rs, Rs., INR).
-  const currencyPrefixMatch = cleaned.match(/(?:₹|rs\.?|inr)\s*(\d[\d,]*)/i);
-  const currencySuffixMatch = cleaned.match(/(\d[\d,]*)\s*(?:₹|rs\.?|inr)\b/i);
+  // Allow an optional leading "-" so negative amounts (e.g. ₹-100) are passed through.
+  const currencyPrefixMatch = cleaned.match(/(?:₹|rs\.?|inr)\s*(-?\d[\d,]*)/i);
+  const currencySuffixMatch = cleaned.match(/(-?\d[\d,]*)\s*(?:₹|rs\.?|inr)\b/i);
   const currencyRaw = currencyPrefixMatch?.[1] ?? currencySuffixMatch?.[1];
 
   if (currencyRaw) {

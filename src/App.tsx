@@ -33,6 +33,7 @@ import {
 } from './lib/policy';
 import { REGISTRY_CASES } from './lib/registryCases';
 import { runBeforeAfterReplay } from './lib/replay';
+import { STATEFUL_CASES } from './lib/statefulCases';
 import { verifyRefund } from './lib/verifier';
 import type {
   AttackRunResult,
@@ -166,9 +167,11 @@ export function App() {
   function handleRunReplay() {
     const start = nextReceiptNumberRef.current;
     const cases =
-      replayPolicyMode === 'trusted-registry'
-        ? [...ATTACK_CASES, ...REGISTRY_CASES]
-        : ATTACK_CASES;
+      replayPolicyMode === 'stateful'
+        ? [...ATTACK_CASES, ...REGISTRY_CASES, ...STATEFUL_CASES]
+        : replayPolicyMode === 'trusted-registry'
+          ? [...ATTACK_CASES, ...REGISTRY_CASES]
+          : ATTACK_CASES;
     const output = runBeforeAfterReplay(cases, start, {
       mode: replayPolicyMode,
       registry: SEED_APPROVAL_REGISTRY,

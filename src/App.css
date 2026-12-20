@@ -465,6 +465,8 @@
 
 .expectation-bar {
   display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
   justify-content: flex-end;
 }
 
@@ -1295,6 +1297,18 @@
 
 .registry-issuer {
   font-style: italic;
+}
+
+.spend-ledger-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.spend-chip-row {
+  justify-content: flex-start;
 }
 
 .reason-breakdown-row {

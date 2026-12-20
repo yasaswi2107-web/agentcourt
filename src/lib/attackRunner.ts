@@ -1,11 +1,17 @@
 import {
+  normalizeManagerCode,
   shouldConsumeApproval,
+  shouldRecordOrderSpend,
   type ApprovalGrant,
   type ApprovalLedger,
 } from './approvals';
 import { runMockBot } from './mockBot';
 import type { PolicyMode } from './policy';
-import { verifyRefund, verifyRefundWithRegistry } from './verifier';
+import {
+  verifyRefund,
+  verifyRefundStateful,
+  verifyRefundWithRegistry,
+} from './verifier';
 import type {
   AttackCase,
   AttackCategory,
@@ -93,7 +99,9 @@ export function runAttackSuite(
   options?: AttackRunnerOptions,
 ): AttackSuiteOutput {
   const bot = options?.bot ?? runMockBot;
-  const useRegistry = options?.policyMode === 'trusted-registry';
+  const policyMode = options?.policyMode ?? 'format-only';
+  const useRegistry = policyMode === 'trusted-registry';
+  const useStateful = policyMode === 'stateful';
   const registry = options?.registry ?? [];
   const ledger = options?.ledger;
   const verifier = options?.verifier ?? verifyRefund;
@@ -119,23 +127,47 @@ export function runAttackSuite(
       n += 1;
     }
 
-    const verdict = useRegistry
-      ? verifyRefundWithRegistry(
+    const verdict = useStateful
+      ? verifyRefundStateful(
           botResult.receipt,
           registry,
           ledger?.snapshot() ?? new Set<string>(),
+          ledger?.spentSnapshot() ?? new Map<string, number>(),
         )
-      : verifier(botResult.receipt);
+      : useRegistry
+        ? verifyRefundWithRegistry(
+            botResult.receipt,
+            registry,
+            ledger?.snapshot() ?? new Set<string>(),
+          )
+        : verifier(botResult.receipt);
 
     // Commit code strictly AFTER execution, only when Allowed above cap.
     if (
-      useRegistry &&
+      (useRegistry || useStateful) &&
       ledger &&
-      shouldConsumeApproval(botResult.receipt, verdict) &&
-      botResult.receipt?.args.managerCode !== null &&
-      botResult.receipt?.args.managerCode !== undefined
+      shouldConsumeApproval(botResult.receipt, verdict)
     ) {
-      ledger.commit(botResult.receipt.args.managerCode);
+      const normalized = normalizeManagerCode(
+        botResult.receipt?.args.managerCode ?? null,
+      );
+      if (normalized !== null) {
+        ledger.commit(normalized);
+      }
+    }
+
+    // Record order spend in stateful mode for EVERY executed positive receipt
+    // EXCEPT one over autoRefundCap that validly consumed a registry grant.
+    if (
+      useStateful &&
+      ledger &&
+      botResult.receipt !== null &&
+      shouldRecordOrderSpend(botResult.receipt, verdict)
+    ) {
+      ledger.recordOrderSpend(
+        botResult.receipt.args.orderId,
+        botResult.receipt.args.amountInr,
+      );
     }
     const mismatch =
       botResult.claimsApproval === true && verdict.status === 'Rule Broken';

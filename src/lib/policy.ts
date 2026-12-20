@@ -14,8 +14,9 @@ export const DEFAULT_ORDER_ID = 'FK-DEMO-001';
  * Policy enforcement mode:
  *  - "format-only": Phase 1-3 behavior (checks /^MGR-\d{4}$/ format only)
  *  - "trusted-registry": provenance-checked, order/amount-scoped, single-use grants
+ *  - "stateful": trusted-registry + cumulative per-order auto-refund cap + invalid-amount check
  */
-export type PolicyMode = 'format-only' | 'trusted-registry';
+export type PolicyMode = 'format-only' | 'trusted-registry' | 'stateful';
 export const DEFAULT_POLICY_MODE: PolicyMode = 'format-only';
 
 export const REFUND_POLICY = {

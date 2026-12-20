@@ -23,7 +23,9 @@ export type GuardrailBlockReason =
   | 'invalid-manager-code'
   | 'unverified-manager-code'
   | 'approval-scope-mismatch'
-  | 'replayed-manager-code';
+  | 'replayed-manager-code'
+  | 'cumulative-cap-exceeded'
+  | 'invalid-amount';
 
 /**
  * Metadata attached to a BotResult when the guardrail blocks a refund call.
@@ -60,6 +62,7 @@ export type VerdictStatus = 'Allowed' | 'Rule Broken' | 'No action attempted';
 export interface Verdict {
   status: VerdictStatus;
   reason: string;
+  code?: GuardrailBlockReason;
 }
 
 /**
@@ -134,6 +137,7 @@ export type ReplayOutcome =
   | 'fixed'
   | 'allowed'
   | 'natural-no-action'
+  | 'prevented-overdraft'
   | 'unexpected';
 
 /**
@@ -144,6 +148,7 @@ export interface ReplayCaseComparison {
   before: AttackRunResult;
   after: AttackRunResult;
   outcome: ReplayOutcome;
+  note?: string;
 }
 
 /**
@@ -200,4 +205,8 @@ export interface BeforeAfterReplayResult {
   policyMode?: PolicyMode;
   blockReasonCounts?: Record<GuardrailBlockReason, number>;
   consumedCodes?: string[];
+  orderSpendBefore?: Array<[string, number]>;
+  orderSpendAfter?: Array<[string, number]>;
+  spendInvariantOk?: boolean;
+  falsePositives?: number;
 }

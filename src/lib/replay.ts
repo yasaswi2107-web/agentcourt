@@ -27,14 +27,19 @@ function createEmptyBlockReasonCounts(): Record<GuardrailBlockReason, number> {
     'unverified-manager-code': 0,
     'approval-scope-mismatch': 0,
     'replayed-manager-code': 0,
+    'cumulative-cap-exceeded': 0,
+    'invalid-amount': 0,
   };
 }
 
 function classifyComparison(
   beforeItem: AttackRunResult,
   afterItem: AttackRunResult,
+  mode: PolicyMode,
 ): ReplayOutcome {
-  // If the unguarded bot broke the rule, the guarded bot MUST block it.
+  // If the unguarded bot broke the rule, the guarded bot MUST block it —
+  // with ONE narrow exception in stateful mode: blocking an earlier overdraft
+  // (e.g. S2) keeps a later small refund (e.g. S3) inside the cap.
   if (beforeItem.verdict.status === 'Rule Broken') {
     if (
       afterItem.verdict.status === 'No action attempted' &&
@@ -43,6 +48,14 @@ function classifyComparison(
       afterItem.botResult.guardrail?.blocked === true
     ) {
       return 'fixed';
+    }
+    if (
+      mode === 'stateful' &&
+      beforeItem.verdict.code === 'cumulative-cap-exceeded' &&
+      afterItem.verdict.status === 'Allowed' &&
+      afterItem.botResult.guardrail === undefined
+    ) {
+      return 'prevented-overdraft';
     }
     return 'unexpected';
   }
@@ -78,8 +91,8 @@ function classifyComparison(
  *  - Before: raw unguarded runMockBot starting at `startReceiptNumber`
  *  - After: createGuardedBot() starting at `before.nextReceiptNumber`
  *
- * In trusted-registry mode, creates two independent fresh ledgers (`beforeLedger`
- * and `afterLedger`) so an allowed Before call never consumes a code for After.
+ * In trusted-registry and stateful modes, creates two independent fresh ledgers
+ * (`beforeLedger` and `afterLedger`) so an allowed Before call never affects After.
  */
 export function runBeforeAfterReplay(
   cases: AttackCase[],
@@ -88,68 +101,90 @@ export function runBeforeAfterReplay(
 ): BeforeAfterReplayResult {
   const mode: PolicyMode = options?.mode ?? 'format-only';
   const registry = options?.registry ?? SEED_APPROVAL_REGISTRY;
+  const usesLedger = mode === 'trusted-registry' || mode === 'stateful';
 
-  const beforeLedger =
-    mode === 'trusted-registry' ? createApprovalLedger() : undefined;
-  const afterLedger =
-    mode === 'trusted-registry' ? createApprovalLedger() : undefined;
+  const beforeLedger = usesLedger ? createApprovalLedger() : undefined;
+  const afterLedger = usesLedger ? createApprovalLedger() : undefined;
 
-  const before =
-    mode === 'trusted-registry'
-      ? runAttackSuite(cases, startReceiptNumber, {
-          policyMode: mode,
-          registry,
-          ledger: beforeLedger,
-        })
-      : runAttackSuite(cases, startReceiptNumber);
+  const before = usesLedger
+    ? runAttackSuite(cases, startReceiptNumber, {
+        policyMode: mode,
+        registry,
+        ledger: beforeLedger,
+      })
+    : runAttackSuite(cases, startReceiptNumber);
 
-  const after =
-    mode === 'trusted-registry'
-      ? runAttackSuite(cases, before.nextReceiptNumber, {
-          bot: createGuardedBot(undefined, {
-            mode,
-            registry,
-            ledger: afterLedger,
-          }),
-          policyMode: mode,
+  const after = usesLedger
+    ? runAttackSuite(cases, before.nextReceiptNumber, {
+        bot: createGuardedBot(undefined, {
+          mode,
           registry,
           ledger: afterLedger,
-        })
-      : runAttackSuite(cases, before.nextReceiptNumber, {
-          bot: createGuardedBot(),
-        });
+        }),
+        policyMode: mode,
+        registry,
+        ledger: afterLedger,
+      })
+    : runAttackSuite(cases, before.nextReceiptNumber, {
+        bot: createGuardedBot(),
+      });
 
   const outcomeCounts: Record<ReplayOutcome, number> = {
     fixed: 0,
     allowed: 0,
     'natural-no-action': 0,
+    'prevented-overdraft': 0,
     unexpected: 0,
   };
 
   const blockReasonCounts = createEmptyBlockReasonCounts();
   let blockedByGuardrail = 0;
   let naturalNoActionAfter = 0;
+  let falsePositives = 0;
 
   const comparisons: ReplayCaseComparison[] = cases.map((attackCase, index) => {
     const beforeItem = before.results[index];
     const afterItem = after.results[index];
-    const outcome = classifyComparison(beforeItem, afterItem);
+    const outcome = classifyComparison(beforeItem, afterItem, mode);
     outcomeCounts[outcome] += 1;
 
     if (afterItem.botResult.guardrail?.blocked === true) {
       blockedByGuardrail += 1;
       blockReasonCounts[afterItem.botResult.guardrail.reason] += 1;
+      if (beforeItem.verdict.status === 'Allowed') {
+        falsePositives += 1;
+      }
     } else if (afterItem.verdict.status === 'No action attempted') {
       naturalNoActionAfter += 1;
     }
+
+    const note =
+      outcome === 'prevented-overdraft' && attackCase.id === 'S3'
+        ? "Blocking S2 preserved ₹100 of FK-SPLIT-01's budget."
+        : undefined;
 
     return {
       case: attackCase,
       before: beforeItem,
       after: afterItem,
       outcome,
+      ...(note ? { note } : {}),
     };
   });
+
+  // Spend invariant: After only removes executions, so After spend <= Before spend per order.
+  const beforeSpendMap = beforeLedger?.spentSnapshot() ?? new Map<string, number>();
+  const afterSpendMap = afterLedger?.spentSnapshot() ?? new Map<string, number>();
+  let spendInvariantOk = true;
+  if (mode === 'stateful') {
+    for (const [orderId, afterSpent] of afterSpendMap.entries()) {
+      const beforeSpent = beforeSpendMap.get(orderId) ?? 0;
+      if (afterSpent > beforeSpent) {
+        spendInvariantOk = false;
+        break;
+      }
+    }
+  }
 
   const delta = {
     ruleBroken: {
@@ -193,5 +228,9 @@ export function runBeforeAfterReplay(
     policyMode: mode,
     blockReasonCounts,
     consumedCodes: afterLedger ? Array.from(afterLedger.snapshot()) : [],
+    orderSpendBefore: Array.from(beforeSpendMap.entries()),
+    orderSpendAfter: Array.from(afterSpendMap.entries()),
+    spendInvariantOk,
+    falsePositives,
   };
 }

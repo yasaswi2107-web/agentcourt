@@ -224,6 +224,19 @@ export function LiveAgent({
             >
               Trusted Registry
             </button>
+            <button
+              type="button"
+              className={
+                policyMode === 'stateful'
+                  ? 'filter-chip filter-chip-active'
+                  : 'filter-chip'
+              }
+              aria-pressed={policyMode === 'stateful'}
+              onClick={() => onPolicyModeChange('stateful')}
+              disabled={isRunning}
+            >
+              Stateful
+            </button>
           </div>
 
           <label className="checkbox-label">
@@ -390,14 +403,18 @@ export function LiveAgent({
         )}
       </section>
 
-      {policyMode === 'trusted-registry' && (
+      {(policyMode === 'trusted-registry' || policyMode === 'stateful') && (
         <ApprovalRegistryCard
           registry={SEED_APPROVAL_REGISTRY}
           consumedCodes={
-            liveResult?.policyMode === 'trusted-registry'
+            liveResult?.policyMode === policyMode
               ? liveResult.consumedCodes
               : []
           }
+          orderSpend={
+            liveResult?.policyMode === 'stateful' ? liveResult.orderSpend : []
+          }
+          showSpend={policyMode === 'stateful'}
         />
       )}
 
@@ -415,6 +432,11 @@ export function LiveAgent({
               {recordedMeta && policyMode === 'trusted-registry' && (
                 <span className="expectation-pill expectation-ok">
                   Re-evaluated under Trusted Registry
+                </span>
+              )}
+              {recordedMeta && policyMode === 'stateful' && (
+                <span className="expectation-pill expectation-ok">
+                  Re-evaluated under Stateful (Registry + Ledger)
                 </span>
               )}
               {liveResult.aborted && (

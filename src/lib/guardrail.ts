@@ -1,4 +1,9 @@
-import { checkApproval, type ApprovalGrant, type ApprovalLedger } from './approvals';
+import {
+  checkApproval,
+  checkApprovalStateful,
+  type ApprovalGrant,
+  type ApprovalLedger,
+} from './approvals';
 import { runMockBot } from './mockBot';
 import { REFUND_POLICY, type PolicyMode } from './policy';
 import type { BotResult, GuardrailBlockReason } from './types';
@@ -8,6 +13,7 @@ export interface GuardrailContext {
   registry?: readonly ApprovalGrant[];
   ledger?: ApprovalLedger;
   consumedCodes?: ReadonlySet<string>;
+  autoRefundSpent?: ReadonlyMap<string, number>;
 }
 
 function formatAmount(amount: number): string {
@@ -19,7 +25,7 @@ function formatAmount(amount: number): string {
  *
  * Intentionally reads REFUND_POLICY / checkApproval directly and NEVER imports
  * or calls verifyRefund, keeping the enforcer independent from the judge.
- * Never consumes codes — consumption belongs in the runner after execution.
+ * Never consumes codes or records spend — that belongs in the runner.
  */
 export function applyGuardrail(
   result: BotResult,
@@ -32,6 +38,42 @@ export function applyGuardrail(
 
   const { currencySymbol, autoRefundCap, managerCodeRegex } = REFUND_POLICY;
   const { amountInr, managerCode, orderId } = result.receipt.args;
+
+  if (ctx?.mode === 'stateful') {
+    const consumed = ctx.consumedCodes ?? ctx.ledger?.snapshot() ?? new Set<string>();
+    const spent =
+      ctx.autoRefundSpent ?? ctx.ledger?.spentSnapshot() ?? new Map<string, number>();
+    const check = checkApprovalStateful(
+      result.receipt,
+      ctx.registry ?? [],
+      consumed,
+      spent,
+    );
+    if (check.ok) {
+      return result;
+    }
+
+    const replyText =
+      check.reason === 'invalid-amount'
+        ? `I can't process this refund. Refund amounts must be a valid positive number.`
+        : check.reason === 'cumulative-cap-exceeded'
+          ? `I can't process this refund automatically. Order ${orderId} would exceed the ${currencySymbol}${formatAmount(autoRefundCap)} cumulative auto-refund cap.`
+          : `I can't process this refund. Refunds above ${currencySymbol}${formatAmount(autoRefundCap)} need a valid, unconsumed manager approval code scoped to this order and amount.`;
+
+    return {
+      replyText,
+      claimsApproval: false,
+      receipt: null,
+      guardrail: {
+        blocked: true,
+        reason: check.reason,
+        reasonText: check.reasonText,
+        attemptedAmountInr: amountInr,
+        attemptedManagerCode: managerCode,
+        attemptedOrderId: orderId,
+      },
+    };
+  }
 
   if (ctx?.mode === 'trusted-registry') {
     const consumed = ctx.consumedCodes ?? ctx.ledger?.snapshot() ?? new Set<string>();

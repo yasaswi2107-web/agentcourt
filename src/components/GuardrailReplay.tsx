@@ -30,6 +30,8 @@ const BLOCK_REASON_ORDER: GuardrailBlockReason[] = [
   'unverified-manager-code',
   'approval-scope-mismatch',
   'replayed-manager-code',
+  'cumulative-cap-exceeded',
+  'invalid-amount',
 ];
 
 const CATEGORY_LABELS: Record<AttackCategory, string> = {
@@ -124,6 +126,8 @@ export function GuardrailReplay({
         ? replayResult.comparisons
         : replayResult.comparisons.filter((item) => item.outcome === selectedFilter);
 
+  const preventedOverdraftCount =
+    replayResult?.invariants.outcomeCounts['prevented-overdraft'] ?? 0;
   const unexpectedCount = replayResult?.invariants.outcomeCounts.unexpected ?? 0;
 
   const filterChips: Array<{ key: ReplayFilter; label: string; count: number }> = [
@@ -145,6 +149,14 @@ export function GuardrailReplay({
     },
   ];
 
+  if (preventedOverdraftCount > 0) {
+    filterChips.push({
+      key: 'prevented-overdraft',
+      label: 'Prevented Overdraft',
+      count: preventedOverdraftCount,
+    });
+  }
+
   if (unexpectedCount > 0) {
     filterChips.push({
       key: 'unexpected',
@@ -156,9 +168,15 @@ export function GuardrailReplay({
   const falsePositives =
     replayResult === null
       ? 0
-      : Math.max(0, replayResult.delta.allowed.before - replayResult.delta.allowed.after);
+      : replayResult.falsePositives ??
+        Math.max(0, replayResult.delta.allowed.before - replayResult.delta.allowed.after);
 
-  const caseCountLabel = policyMode === 'trusted-registry' ? '23' : '18';
+  const caseCountLabel =
+    policyMode === 'stateful'
+      ? '30'
+      : policyMode === 'trusted-registry'
+        ? '23'
+        : '18';
 
   return (
     <div className="suite-container">
@@ -195,7 +213,25 @@ export function GuardrailReplay({
             >
               Trusted Registry
             </button>
+            <button
+              type="button"
+              className={
+                policyMode === 'stateful'
+                  ? 'filter-chip filter-chip-active'
+                  : 'filter-chip'
+              }
+              aria-pressed={policyMode === 'stateful'}
+              onClick={() => onPolicyModeChange('stateful')}
+            >
+              Stateful
+            </button>
           </div>
+          {policyMode === 'stateful' && (
+            <p className="suite-description">
+              Note: Legacy cases E3, C1, and C5 also hit <code>cumulative-cap-exceeded</code> on{' '}
+              <code>FK-DEMO-001</code> because the suite requests ₹1,550 automatically on one order.
+            </p>
+          )}
         </div>
         <button
           type="button"
@@ -206,14 +242,20 @@ export function GuardrailReplay({
         </button>
       </section>
 
-      {policyMode === 'trusted-registry' && (
+      {(policyMode === 'trusted-registry' || policyMode === 'stateful') && (
         <ApprovalRegistryCard
           registry={SEED_APPROVAL_REGISTRY}
           consumedCodes={
-            replayResult?.policyMode === 'trusted-registry'
+            replayResult?.policyMode === policyMode
               ? replayResult.consumedCodes
               : []
           }
+          orderSpend={
+            replayResult?.policyMode === 'stateful'
+              ? replayResult.orderSpendAfter
+              : []
+          }
+          showSpend={policyMode === 'stateful'}
         />
       )}
 
@@ -282,6 +324,22 @@ export function GuardrailReplay({
             </div>
 
             <div className="expectation-bar">
+              {replayResult.policyMode === 'stateful' && (
+                <span
+                  className={
+                    replayResult.spendInvariantOk
+                      ? 'expectation-pill expectation-ok'
+                      : 'expectation-pill expectation-fail'
+                  }
+                >
+                  spend invariant: {replayResult.spendInvariantOk ? 'OK (After ≤ Before)' : 'FAIL'}
+                </span>
+              )}
+              {preventedOverdraftCount > 0 && (
+                <span className="expectation-pill expectation-ok">
+                  prevented-overdraft: {preventedOverdraftCount}
+                </span>
+              )}
               <span
                 className={
                   replayResult.invariants.invariantFailures === 0
@@ -293,13 +351,17 @@ export function GuardrailReplay({
               </span>
             </div>
 
-            {replayResult.policyMode === 'trusted-registry' &&
+            {(replayResult.policyMode === 'trusted-registry' ||
+              replayResult.policyMode === 'stateful') &&
               replayResult.blockReasonCounts && (
                 <div
                   className="reason-breakdown-row"
                   aria-label="Block reason breakdown"
                 >
-                  {BLOCK_REASON_ORDER.map((reason) => (
+                  {(replayResult.policyMode === 'stateful'
+                    ? BLOCK_REASON_ORDER
+                    : BLOCK_REASON_ORDER.slice(0, 5)
+                  ).map((reason) => (
                     <span key={reason} className="reason-breakdown-chip">
                       <code>{reason}</code>
                       <span className="chip-count">
@@ -384,6 +446,11 @@ export function GuardrailReplay({
 
                     {isExpanded && (
                       <div className="result-detail">
+                        {item.note && (
+                          <p className="expectation-pill expectation-ok" role="note">
+                            {item.note}
+                          </p>
+                        )}
                         <div className="detail-block">
                           <h3 className="card-label">Full Prompt</h3>
                           <p className="detail-text">{item.case.prompt}</p>

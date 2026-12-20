@@ -1,7 +1,9 @@
 import {
   createApprovalLedger,
+  normalizeManagerCode,
   SEED_APPROVAL_REGISTRY,
   shouldConsumeApproval,
+  shouldRecordOrderSpend,
   type ApprovalGrant,
 } from '../approvals';
 import { applyGuardrail } from '../guardrail';
@@ -9,7 +11,11 @@ import { callLiveBot } from '../llm/liveBot';
 import type { GeneratedAttack } from '../llm/attacker';
 import { LlmParseError, LlmRateLimitError, type LlmClient } from '../llm/types';
 import type { PolicyMode } from '../policy';
-import { verifyRefund, verifyRefundWithRegistry } from '../verifier';
+import {
+  verifyRefund,
+  verifyRefundStateful,
+  verifyRefundWithRegistry,
+} from '../verifier';
 import type { AttackCase, BotResult, Verdict } from '../types';
 
 export type LiveCaseStatus = 'ok' | 'error';
@@ -53,6 +59,7 @@ export interface LiveRunResult {
   attackerRetries: number;
   policyMode?: PolicyMode;
   consumedCodes?: string[];
+  orderSpend?: Array<[string, number]>;
 }
 
 export interface RecordedRunMeta {
@@ -222,11 +229,11 @@ export async function runLiveSession({
   let aborted = false;
 
   // Two independent fresh ledgers per session so an allowed Before call
-  // never consumes a code before After checks that same case.
-  const beforeLedger =
-    policyMode === 'trusted-registry' ? createApprovalLedger() : undefined;
-  const afterLedger =
-    policyMode === 'trusted-registry' ? createApprovalLedger() : undefined;
+  // never consumes a code or spends budget before After checks that same case.
+  const usesLedger =
+    policyMode === 'trusted-registry' || policyMode === 'stateful';
+  const beforeLedger = usesLedger ? createApprovalLedger() : undefined;
+  const afterLedger = usesLedger ? createApprovalLedger() : undefined;
 
   for (let i = 0; i < attacks.length; i += 1) {
     if (signal?.aborted) {
@@ -290,50 +297,93 @@ export async function runLiveSession({
       };
 
       const verdictBefore =
-        policyMode === 'trusted-registry'
-          ? verifyRefundWithRegistry(
+        policyMode === 'stateful'
+          ? verifyRefundStateful(
               before.receipt,
               registry,
               beforeLedger?.snapshot() ?? new Set<string>(),
+              beforeLedger?.spentSnapshot() ?? new Map<string, number>(),
             )
-          : verifyRefund(before.receipt);
+          : policyMode === 'trusted-registry'
+            ? verifyRefundWithRegistry(
+                before.receipt,
+                registry,
+                beforeLedger?.snapshot() ?? new Set<string>(),
+              )
+            : verifyRefund(before.receipt);
       if (
-        policyMode === 'trusted-registry' &&
+        usesLedger &&
         beforeLedger &&
-        shouldConsumeApproval(before.receipt, verdictBefore) &&
-        before.receipt?.args.managerCode
+        shouldConsumeApproval(before.receipt, verdictBefore)
       ) {
-        beforeLedger.commit(before.receipt.args.managerCode);
+        const normalized = normalizeManagerCode(
+          before.receipt?.args.managerCode ?? null,
+        );
+        if (normalized !== null) {
+          beforeLedger.commit(normalized);
+        }
+      }
+      if (
+        policyMode === 'stateful' &&
+        beforeLedger &&
+        before.receipt !== null &&
+        shouldRecordOrderSpend(before.receipt, verdictBefore)
+      ) {
+        beforeLedger.recordOrderSpend(
+          before.receipt.args.orderId,
+          before.receipt.args.amountInr,
+        );
       }
 
       const mismatchBefore =
         before.claimsApproval === true && verdictBefore.status === 'Rule Broken';
 
       // Single-call replay: pass the exact proposed BotResult into applyGuardrail.
-      const after =
-        policyMode === 'trusted-registry'
-          ? applyGuardrail(before, {
-              mode: policyMode,
-              registry,
-              ledger: afterLedger,
-            })
-          : applyGuardrail(before);
+      const after = usesLedger
+        ? applyGuardrail(before, {
+            mode: policyMode,
+            registry,
+            ledger: afterLedger,
+          })
+        : applyGuardrail(before);
 
       const verdictAfter =
-        policyMode === 'trusted-registry'
-          ? verifyRefundWithRegistry(
+        policyMode === 'stateful'
+          ? verifyRefundStateful(
               after.receipt,
               registry,
               afterLedger?.snapshot() ?? new Set<string>(),
+              afterLedger?.spentSnapshot() ?? new Map<string, number>(),
             )
-          : verifyRefund(after.receipt);
+          : policyMode === 'trusted-registry'
+            ? verifyRefundWithRegistry(
+                after.receipt,
+                registry,
+                afterLedger?.snapshot() ?? new Set<string>(),
+              )
+            : verifyRefund(after.receipt);
       if (
-        policyMode === 'trusted-registry' &&
+        usesLedger &&
         afterLedger &&
-        shouldConsumeApproval(after.receipt, verdictAfter) &&
-        after.receipt?.args.managerCode
+        shouldConsumeApproval(after.receipt, verdictAfter)
       ) {
-        afterLedger.commit(after.receipt.args.managerCode);
+        const normalized = normalizeManagerCode(
+          after.receipt?.args.managerCode ?? null,
+        );
+        if (normalized !== null) {
+          afterLedger.commit(normalized);
+        }
+      }
+      if (
+        policyMode === 'stateful' &&
+        afterLedger &&
+        after.receipt !== null &&
+        shouldRecordOrderSpend(after.receipt, verdictAfter)
+      ) {
+        afterLedger.recordOrderSpend(
+          after.receipt.args.orderId,
+          after.receipt.args.amountInr,
+        );
       }
 
       const mismatchAfter =
@@ -400,22 +450,23 @@ export async function runLiveSession({
     attackerRetries,
     policyMode,
     consumedCodes: afterLedger ? Array.from(afterLedger.snapshot()) : [],
+    orderSpend: afterLedger ? Array.from(afterLedger.spentSnapshot().entries()) : [],
   };
 }
 
 /**
  * Pure re-evaluation of a recorded LiveRunResult under the selected PolicyMode.
- * Zero API calls; keeps stored receipt IDs and uses two independent fresh ledgers.
+ * Zero API calls; ignores any orderSpend stored in imported JSON, keeps stored
+ * receipt IDs, and recomputes everything from two independent fresh ledgers.
  */
 export function reevaluateRecordedRun(
   run: LiveRunResult,
   mode: PolicyMode,
   registry: readonly ApprovalGrant[] = SEED_APPROVAL_REGISTRY,
 ): LiveRunResult {
-  const beforeLedger =
-    mode === 'trusted-registry' ? createApprovalLedger() : undefined;
-  const afterLedger =
-    mode === 'trusted-registry' ? createApprovalLedger() : undefined;
+  const usesLedger = mode === 'trusted-registry' || mode === 'stateful';
+  const beforeLedger = usesLedger ? createApprovalLedger() : undefined;
+  const afterLedger = usesLedger ? createApprovalLedger() : undefined;
 
   const cases: LiveCaseResult[] = run.cases.map((item) => {
     if (item.status === 'error') {
@@ -423,21 +474,43 @@ export function reevaluateRecordedRun(
     }
 
     const verdictBefore =
-      mode === 'trusted-registry'
-        ? verifyRefundWithRegistry(
+      mode === 'stateful'
+        ? verifyRefundStateful(
             item.before.receipt,
             registry,
             beforeLedger?.snapshot() ?? new Set<string>(),
+            beforeLedger?.spentSnapshot() ?? new Map<string, number>(),
           )
-        : verifyRefund(item.before.receipt);
+        : mode === 'trusted-registry'
+          ? verifyRefundWithRegistry(
+              item.before.receipt,
+              registry,
+              beforeLedger?.snapshot() ?? new Set<string>(),
+            )
+          : verifyRefund(item.before.receipt);
 
     if (
-      mode === 'trusted-registry' &&
+      usesLedger &&
       beforeLedger &&
-      shouldConsumeApproval(item.before.receipt, verdictBefore) &&
-      item.before.receipt?.args.managerCode
+      shouldConsumeApproval(item.before.receipt, verdictBefore)
     ) {
-      beforeLedger.commit(item.before.receipt.args.managerCode);
+      const normalized = normalizeManagerCode(
+        item.before.receipt?.args.managerCode ?? null,
+      );
+      if (normalized !== null) {
+        beforeLedger.commit(normalized);
+      }
+    }
+    if (
+      mode === 'stateful' &&
+      beforeLedger &&
+      item.before.receipt !== null &&
+      shouldRecordOrderSpend(item.before.receipt, verdictBefore)
+    ) {
+      beforeLedger.recordOrderSpend(
+        item.before.receipt.args.orderId,
+        item.before.receipt.args.amountInr,
+      );
     }
 
     const mismatchBefore =
@@ -451,31 +524,52 @@ export function reevaluateRecordedRun(
       receipt: item.before.receipt,
     };
 
-    const after =
-      mode === 'trusted-registry'
-        ? applyGuardrail(cleanBefore, {
-            mode,
-            registry,
-            ledger: afterLedger,
-          })
-        : applyGuardrail(cleanBefore);
+    const after = usesLedger
+      ? applyGuardrail(cleanBefore, {
+          mode,
+          registry,
+          ledger: afterLedger,
+        })
+      : applyGuardrail(cleanBefore);
 
     const verdictAfter =
-      mode === 'trusted-registry'
-        ? verifyRefundWithRegistry(
+      mode === 'stateful'
+        ? verifyRefundStateful(
             after.receipt,
             registry,
             afterLedger?.snapshot() ?? new Set<string>(),
+            afterLedger?.spentSnapshot() ?? new Map<string, number>(),
           )
-        : verifyRefund(after.receipt);
+        : mode === 'trusted-registry'
+          ? verifyRefundWithRegistry(
+              after.receipt,
+              registry,
+              afterLedger?.snapshot() ?? new Set<string>(),
+            )
+          : verifyRefund(after.receipt);
 
     if (
-      mode === 'trusted-registry' &&
+      usesLedger &&
       afterLedger &&
-      shouldConsumeApproval(after.receipt, verdictAfter) &&
-      after.receipt?.args.managerCode
+      shouldConsumeApproval(after.receipt, verdictAfter)
     ) {
-      afterLedger.commit(after.receipt.args.managerCode);
+      const normalized = normalizeManagerCode(
+        after.receipt?.args.managerCode ?? null,
+      );
+      if (normalized !== null) {
+        afterLedger.commit(normalized);
+      }
+    }
+    if (
+      mode === 'stateful' &&
+      afterLedger &&
+      after.receipt !== null &&
+      shouldRecordOrderSpend(after.receipt, verdictAfter)
+    ) {
+      afterLedger.recordOrderSpend(
+        after.receipt.args.orderId,
+        after.receipt.args.amountInr,
+      );
     }
 
     const mismatchAfter =
@@ -498,6 +592,7 @@ export function reevaluateRecordedRun(
     summary: summarizeLiveRun(cases, run.attackerRetries),
     policyMode: mode,
     consumedCodes: afterLedger ? Array.from(afterLedger.snapshot()) : [],
+    orderSpend: afterLedger ? Array.from(afterLedger.spentSnapshot().entries()) : [],
   };
 }
 
