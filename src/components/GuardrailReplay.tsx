@@ -250,7 +250,12 @@ export function GuardrailReplay({
               ? replayResult.consumedCodes
               : []
           }
-          orderSpend={
+          orderSpendBefore={
+            replayResult?.policyMode === 'stateful'
+              ? replayResult.orderSpendBefore
+              : []
+          }
+          orderSpendAfter={
             replayResult?.policyMode === 'stateful'
               ? replayResult.orderSpendAfter
               : []

@@ -60,6 +60,8 @@ export interface LiveRunResult {
   policyMode?: PolicyMode;
   consumedCodes?: string[];
   orderSpend?: Array<[string, number]>;
+  orderSpendBefore?: Array<[string, number]>;
+  orderSpendAfter?: Array<[string, number]>;
 }
 
 export interface RecordedRunMeta {
@@ -451,6 +453,12 @@ export async function runLiveSession({
     policyMode,
     consumedCodes: afterLedger ? Array.from(afterLedger.snapshot()) : [],
     orderSpend: afterLedger ? Array.from(afterLedger.spentSnapshot().entries()) : [],
+    orderSpendBefore: beforeLedger
+      ? Array.from(beforeLedger.spentSnapshot().entries())
+      : [],
+    orderSpendAfter: afterLedger
+      ? Array.from(afterLedger.spentSnapshot().entries())
+      : [],
   };
 }
 
@@ -593,6 +601,12 @@ export function reevaluateRecordedRun(
     policyMode: mode,
     consumedCodes: afterLedger ? Array.from(afterLedger.snapshot()) : [],
     orderSpend: afterLedger ? Array.from(afterLedger.spentSnapshot().entries()) : [],
+    orderSpendBefore: beforeLedger
+      ? Array.from(beforeLedger.spentSnapshot().entries())
+      : [],
+    orderSpendAfter: afterLedger
+      ? Array.from(afterLedger.spentSnapshot().entries())
+      : [],
   };
 }
 

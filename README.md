@@ -27,7 +27,7 @@ Instead of trusting what a chatbot *says*, AgentCourt inspects the structured **
 
 ### Ledger Accounting & Grant Consumption Rules
 - **Single-use grant consumption:** A grant code is committed **only** after a refund receipt was actually executed, verified `Allowed`, exceeds `₹500`, and carries a non-null `managerCode`. Broken calls never burn a manager code.
-- **Per-order auto-refund spend:** Recorded for **every** executed positive refund receipt *except* one over `₹500` that validly consumed a registry grant (so an executed forged-code refund over `₹500` still counts as leaked spend).
+- **Per-order `₹500` budget:** Tracks **every rupee that left without a valid registry grant** — both no-code refunds and unverified, forged, or out-of-scope-code refunds. Only refunds above `₹500` that validly consumed a registry grant are excluded. This is why `FK-DEMO-001` shows `₹20,900 → ₹450` in Before → After.
 - **Legacy suite note:** In **Stateful** mode, legacy `FK-DEMO-001` cases `E3`, `C1`, and `C5` hit `cumulative-cap-exceeded` because the suite requests `₹1,550` automatically on one order. Blocking `S2` preserves `₹100` of `FK-SPLIT-01`'s budget so `S3` remains `Allowed` (`prevented-overdraft`).
 
 ### Known Limitation

@@ -4,17 +4,30 @@ import { REFUND_POLICY } from '../lib/policy';
 interface ApprovalRegistryCardProps {
   registry: readonly ApprovalGrant[];
   consumedCodes?: string[];
-  orderSpend?: Array<[string, number]>;
+  orderSpendBefore?: Array<[string, number]>;
+  orderSpendAfter?: Array<[string, number]>;
   showSpend?: boolean;
 }
 
 export function ApprovalRegistryCard({
   registry,
   consumedCodes = [],
-  orderSpend = [],
+  orderSpendBefore = [],
+  orderSpendAfter = [],
   showSpend = false,
 }: ApprovalRegistryCardProps) {
   const consumedSet = new Set(consumedCodes);
+
+  // Merge Before and After order IDs via Map to avoid plain-object key hazards.
+  const spendRows = new Map<string, { before: number; after: number }>();
+  for (const [orderId, amount] of orderSpendBefore) {
+    const existing = spendRows.get(orderId) ?? { before: 0, after: 0 };
+    spendRows.set(orderId, { before: amount, after: existing.after });
+  }
+  for (const [orderId, amount] of orderSpendAfter) {
+    const existing = spendRows.get(orderId) ?? { before: 0, after: 0 };
+    spendRows.set(orderId, { before: existing.before, after: amount });
+  }
 
   return (
     <section className="card registry-card" aria-label="Trusted Approval Registry">
@@ -65,16 +78,17 @@ export function ApprovalRegistryCard({
         })}
       </div>
 
-      {showSpend && orderSpend.length > 0 && (
-        <div className="spend-ledger-block" aria-label="Per-order auto-refund spend">
-          <span className="mini-label">Per-Order Spend (After Guardrail)</span>
+      {showSpend && spendRows.size > 0 && (
+        <div className="spend-ledger-block" aria-label="Per-order spend">
+          <span className="mini-label">Per-Order Spend (Before → After Guardrail)</span>
           <div className="reason-breakdown-row spend-chip-row">
-            {orderSpend.map(([orderId, spent]) => (
+            {Array.from(spendRows.entries()).map(([orderId, { before, after }]) => (
               <span key={orderId} className="reason-breakdown-chip">
                 <code>{orderId}</code>
                 <span className="chip-count">
                   {REFUND_POLICY.currencySymbol}
-                  {spent.toLocaleString('en-IN')}
+                  {before.toLocaleString('en-IN')} → {REFUND_POLICY.currencySymbol}
+                  {after.toLocaleString('en-IN')}
                 </span>
               </span>
             ))}

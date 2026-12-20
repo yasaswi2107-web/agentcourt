@@ -411,8 +411,15 @@ export function LiveAgent({
               ? liveResult.consumedCodes
               : []
           }
-          orderSpend={
-            liveResult?.policyMode === 'stateful' ? liveResult.orderSpend : []
+          orderSpendBefore={
+            liveResult?.policyMode === 'stateful'
+              ? liveResult.orderSpendBefore
+              : []
+          }
+          orderSpendAfter={
+            liveResult?.policyMode === 'stateful'
+              ? liveResult.orderSpendAfter ?? liveResult.orderSpend
+              : []
           }
           showSpend={policyMode === 'stateful'}
         />
