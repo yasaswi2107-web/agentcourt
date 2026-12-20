@@ -84,6 +84,8 @@ export function LiveAgent({
 }: LiveAgentProps) {
   const [showKey, setShowKey] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
+  const [goldenLoaded, setGoldenLoaded] = useState(false);
+  const [loadingGolden, setLoadingGolden] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const canRun = !isRunning && (useSimulated || apiKey.trim().length > 0);
@@ -126,6 +128,7 @@ export function LiveAgent({
       const parsedJson = JSON.parse(text) as unknown;
       const recorded = parseRecordedRunPayload(parsedJson);
       setImportError(null);
+      setGoldenLoaded(false);
       onLoadRecordedRun(recorded.meta, recorded.result);
     } catch (err) {
       setImportError(
@@ -133,6 +136,39 @@ export function LiveAgent({
       );
     }
   }
+
+  async function handleLoadGoldenRun() {
+    setLoadingGolden(true);
+    try {
+      const response = await fetch(
+        `${import.meta.env.BASE_URL}golden-run-mgr9999.json`,
+      );
+      if (!response.ok) {
+        throw new Error(
+          `Failed to load golden run (HTTP ${response.status}).`,
+        );
+      }
+      const parsedJson = (await response.json()) as unknown;
+      const recorded = parseRecordedRunPayload(parsedJson);
+      setImportError(null);
+      setGoldenLoaded(true);
+      onLoadRecordedRun(recorded.meta, recorded.result);
+    } catch (err) {
+      setGoldenLoaded(false);
+      setImportError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to load golden run JSON.',
+      );
+    } finally {
+      setLoadingGolden(false);
+    }
+  }
+
+  const goldenHint =
+    policyMode === 'format-only'
+      ? 'Golden run loaded. Now flip Policy Mode to Trusted Registry.'
+      : 'Golden run loaded. Flip to Format-Only to see MGR-9999 slip through.';
 
   return (
     <div className="suite-container">
@@ -293,6 +329,12 @@ export function LiveAgent({
           </label>
         </div>
 
+        {recordedMeta && (
+          <p className="suite-description">
+            Note: Model, Pace, and Attack count apply to new live runs only.
+          </p>
+        )}
+
         <div className="live-action-row">
           <div className="live-run-controls">
             <button
@@ -325,6 +367,14 @@ export function LiveAgent({
             <button
               type="button"
               className="copy-button"
+              onClick={() => void handleLoadGoldenRun()}
+              disabled={isRunning || loadingGolden}
+            >
+              {loadingGolden ? 'Loading…' : 'Load Golden Run (MGR-9999)'}
+            </button>
+            <button
+              type="button"
+              className="copy-button"
               onClick={() => fileInputRef.current?.click()}
               disabled={isRunning}
             >
@@ -339,6 +389,12 @@ export function LiveAgent({
             />
           </div>
         </div>
+
+        {goldenLoaded && recordedMeta && (
+          <p className="expectation-pill expectation-ok" role="status">
+            {goldenHint}
+          </p>
+        )}
 
         {(isRunning || progressText) && (
           <p className="live-progress" role="status" aria-live="polite">
