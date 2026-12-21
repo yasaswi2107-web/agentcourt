@@ -4,6 +4,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { Hero } from './components/Hero';
 import { LiveAgent } from './components/LiveAgent';
 import { ReplayBento } from './components/ReplayBento';
+import { SecurityCard } from './components/SecurityCard';
 import { SiteFooter } from './components/SiteFooter';
 import { SiteHeader } from './components/SiteHeader';
 import { TrialStory } from './components/TrialStory';
@@ -38,6 +39,9 @@ export default function App() {
           <LiveAgent live={live} forgedCode={trial?.forgedCode} />
         </ErrorBoundary>
         <ReplayBento />
+        <ErrorBoundary label="Security Card">
+          <SecurityCard />
+        </ErrorBoundary>
         <DemoTabs nextReceiptNumberRef={nextReceiptNumberRef} live={live} onShowLiveResults={showLiveResults} />
       </main>
       <SiteFooter />

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { SEED_APPROVAL_REGISTRY } from '../lib/approvals';
 import { ATTACK_CASES } from '../lib/attacks';
+import type { ChainReport } from '../lib/chain';
 import { ATTACKER_DEFAULT_COUNT, generateAttacks } from '../lib/llm/attacker';
 import { createGeminiClient, DEFAULT_GEMINI_MODEL } from '../lib/llm/geminiClient';
 import { createSimulatedClient } from '../lib/llm/simulatedClient';
@@ -8,6 +9,7 @@ import {
   attackCasesToLiveInputs,
   reevaluateRecordedRun,
   runLiveSession,
+  verifyRunChain,
   type LiveRunResult,
   type RecordedRunFile,
   type RecordedRunMeta,
@@ -65,12 +67,16 @@ export function useLiveAgent(nextReceiptNumberRef: RefObject<number>) {
   const [goldenLoaded, setGoldenLoaded] = useState(false);
   const [loadingGolden, setLoadingGolden] = useState(false);
   const [expandedCaseId, setExpandedCaseId] = useState<string | null>(null);
+  const [chainReport, setChainReport] = useState<ChainReport | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const touchedRef = useRef(false);
 
   /** Re-evaluates first and commits state only on success, so a bad file never leaves poison state. */
   function showRecordedRun(recorded: RecordedRunFile, mode: PolicyMode, golden: boolean) {
+    // The receipt chain is checked BEFORE judging. A broken chain still shows its verdicts, flagged as tampered.
+    const chain = verifyRunChain(recorded.result);
     const evaluated = reevaluateRecordedRun(recorded.result, mode, SEED_APPROVAL_REGISTRY);
+    setChainReport(chain);
     setRecordedMeta(recorded.meta);
     setRawRecordedResult(recorded.result);
     setGoldenLoaded(golden);
@@ -144,6 +150,7 @@ export function useLiveAgent(nextReceiptNumberRef: RefObject<number>) {
     setRawRecordedResult(null);
     setGoldenLoaded(false);
     setExpandedCaseId(null);
+    setChainReport(null);
     setProgressText('Preparing live session...');
 
     const isSim = import.meta.env.DEV && useSimulated;
@@ -191,6 +198,7 @@ export function useLiveAgent(nextReceiptNumberRef: RefObject<number>) {
         onProgress: setProgressText,
       });
 
+      setChainReport(verifyRunChain(result));
       setLiveResult(result);
       setProgressText(
         result.aborted
@@ -260,6 +268,7 @@ export function useLiveAgent(nextReceiptNumberRef: RefObject<number>) {
     goldenLoaded,
     loadingGolden,
     expandedCaseId,
+    chainReport,
     changeApiKey,
     changeRememberKey,
     forgetKey,

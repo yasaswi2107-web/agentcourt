@@ -13,6 +13,10 @@ export interface RefundReceipt {
     managerCode: string | null;
     reason: string;
   };
+  /** Previous receipt's hash in this run's SHA-256 chain (see chain.ts). Never read by the verifier. */
+  prevHash?: string;
+  /** SHA-256 of this receipt's canonical JSON, prevHash included. Never read by the verifier. */
+  hash?: string;
 }
 
 /**

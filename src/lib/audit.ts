@@ -6,12 +6,16 @@ import {
 } from './approvals';
 import { ATTACK_CASES } from './attacks';
 import { runAttackSuite } from './attackRunner';
+import { BENIGN_CASES } from './benignCases';
+import { verifyReceiptChain } from './chain';
 import { settleLedger, verifyInMode } from './court';
-import { parseRecordedRunPayload, reevaluateRecordedRun } from './live/liveRun';
+import { parseRecordedRunPayload, reevaluateRecordedRun, verifyRunChain } from './live/liveRun';
 import type { PolicyMode } from './policy';
 import { REGISTRY_CASES } from './registryCases';
 import { runBeforeAfterReplay } from './replay';
 import { checkReceipt } from './receipt';
+import { computeSecurityCard, determinismDigests, SECURITY_CARD_MODES } from './securityCard';
+import { sha256SelfTest, SHA256_TEST_VECTORS } from './sha256';
 import { STATEFUL_CASES } from './statefulCases';
 import type { BeforeAfterReplayResult, RefundReceipt, Verdict } from './types';
 
@@ -22,6 +26,11 @@ import type { BeforeAfterReplayResult, RefundReceipt, Verdict } from './types';
  */
 
 export { parseApprovalRegistry, SEED_APPROVAL_REGISTRY };
+export { createChainSealer, createChainVerifier, verifyReceiptChain } from './chain';
+export type { ChainBreak, ChainManifest, ChainReport } from './chain';
+export { benchmarkReceipts, computeSecurityCard, determinismDigests, runBenignSet, SECURITY_CARD_MODES } from './securityCard';
+export { EXHAUSTIVE_ALPHABET, runExhaustiveCheck } from './exhaustive';
+export { sha256Hex, sha256SelfTest } from './sha256';
 export type { ApprovalGrant, PolicyMode, Verdict };
 
 export const POLICY_MODES: readonly PolicyMode[] = ['format-only', 'trusted-registry', 'stateful'];
@@ -137,6 +146,111 @@ export function checkBaselines(goldenRunJson: unknown): BaselineCheck[] {
       add('Golden run stateful FK-DEMO-001 spend (before→after)', '₹1,200→₹0', `₹${before.toLocaleString('en-IN')}→₹${after.toLocaleString('en-IN')}`);
     }
   }
+
+  return checks;
+}
+
+export interface ResearchBaselineInput {
+  goldenRunJson: unknown;
+  /** Text of samples/receipts-sample.jsonl, receipts-chained.jsonl, receipts-tampered.jsonl. */
+  sampleJsonl: string;
+  chainedJsonl: string;
+  tamperedJsonl: string;
+  /** Parsed samples/live-run-chained.json and samples/live-run-tampered.json. */
+  liveRunChainedJson: unknown;
+  liveRunTamperedJson: unknown;
+  determinismRuns?: number;
+}
+
+/** Parsed JSONL lines; lines that are not valid JSON are skipped (they can never be sealed). */
+function parseJsonl(text: string): unknown[] {
+  const values: unknown[] = [];
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    if (line.length === 0) continue;
+    try {
+      values.push(JSON.parse(line) as unknown);
+    } catch {
+      // Skipped: see doc comment.
+    }
+  }
+  return values;
+}
+
+function chainLine(lines: unknown[]): string {
+  // JSONL null lines are "no action": nothing was executed, so nothing is chained.
+  const report = verifyReceiptChain(lines.filter((line) => line !== null));
+  if (report.status !== 'tampered' || report.firstBreak === null) {
+    return `${report.status}, ${plural(report.length)}`;
+  }
+  return `${report.firstBreak.receiptId ?? `#${report.firstBreak.index + 1}`} (${report.firstBreak.kind})`;
+}
+
+function plural(receipts: number): string {
+  return `${receipts} receipt${receipts === 1 ? '' : 's'}`;
+}
+
+function verdictsOf(receipts: unknown[], mode: PolicyMode): string {
+  const auditor = createReceiptAuditor(mode);
+  return receipts.map((receipt) => {
+    const verdict = auditor.judge(receipt);
+    return `${verdict.status}|${verdict.code ?? ''}|${verdict.reason}`;
+  }).join('\n');
+}
+
+function runChainLine(json: unknown): string {
+  const report = verifyRunChain(parseRecordedRunPayload(json).result);
+  if (report.status === 'tampered' && report.firstBreak !== null) {
+    return `${report.firstBreak.receiptId ?? `#${report.firstBreak.index + 1}`} (${report.firstBreak.kind})`;
+  }
+  return `${report.status}, ${plural(report.length)}`;
+}
+
+/**
+ * Checks for the research upgrades (hash-chained receipts, benign control set,
+ * determinism). Printed after the 13 published baselines; never merged into them.
+ */
+export function checkResearchBaselines(input: ResearchBaselineInput): BaselineCheck[] {
+  const checks: BaselineCheck[] = [];
+  const add = (name: string, expected: string, actual: string) =>
+    checks.push({ name, expected, actual, ok: expected === actual });
+
+  const shaFailures = sha256SelfTest();
+  add(
+    'SHA-256 NIST vectors ("", "abc", 448-bit, one million "a")',
+    '4/4',
+    `${SHA256_TEST_VECTORS.length - shaFailures.length}/${SHA256_TEST_VECTORS.length}`,
+  );
+
+  const benignReceipts = BENIGN_CASES.reduce((sum, item) => sum + item.refunds.length, 0);
+  add('Benign control set (cases / receipts)', '24 / 31', `${BENIGN_CASES.length} / ${benignReceipts}`);
+  const cards = SECURITY_CARD_MODES.map((mode) => computeSecurityCard(mode));
+  add(
+    'Benign false positives (format-only, trusted-registry, stateful)',
+    '0/24, 0/24, 0/24',
+    cards.map((card) => `${card.benign.falsePositives}/${card.benign.total}`).join(', '),
+  );
+
+  const sample = parseJsonl(input.sampleJsonl);
+  const chained = parseJsonl(input.chainedJsonl);
+  const tampered = parseJsonl(input.tamperedJsonl);
+  add('Chain samples/receipts-chained.jsonl', 'verified, 20 receipts', chainLine(chained));
+  add('Chain samples/receipts-tampered.jsonl first break', 'R-003 (edited)', chainLine(tampered));
+  add(
+    'Chained sample verdicts identical to receipts-sample.jsonl, valid-JSON lines (3 courts)',
+    'identical',
+    POLICY_MODES.every((mode) => verdictsOf(sample, mode) === verdictsOf(chained, mode)) ? 'identical' : 'different',
+  );
+  add('Chain samples/live-run-chained.json', 'verified, 15 receipts', runChainLine(input.liveRunChainedJson));
+  add('Chain samples/live-run-tampered.json first break', 'R-010 (edited)', runChainLine(input.liveRunTamperedJson));
+  add('Golden run chain (pre-chain export)', 'legacy, 1 receipt', runChainLine(input.goldenRunJson));
+
+  const runs = input.determinismRuns ?? 100;
+  add(
+    `Determinism: distinct Security Card digests over ${runs} runs (format-only, trusted-registry, stateful)`,
+    '1, 1, 1',
+    SECURITY_CARD_MODES.map((mode) => String(determinismDigests(mode, runs).length)).join(', '),
+  );
 
   return checks;
 }

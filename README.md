@@ -98,3 +98,31 @@ npm run verify -- receipts.jsonl --mode trusted-registry --registry grants.json 
 - **`--registry`:** a JSON array of grants `{"code","orderId","maxAmountInr","issuedBy"}`. Without it, the seed registry (`MGR-4821`, `MGR-5150`) is used.
 - **Output:** one verdict per line (`line`, `receiptId`, `status`, `code`, `reason`) to stdout or `--out`, then a summary line with totals, counts by reason, and time taken.
 
+
+---
+
+## Research-backed guarantees
+
+Each feature below is implemented in `src/lib` (pure, synchronous, deterministic) and checked by `npm run verify`. 2026 arXiv papers are cited as **preprints**: they are not peer-reviewed unless noted.
+
+| Feature | What it does | Grounded in |
+| --- | --- | --- |
+| **Hash-chained receipts** (`chain.ts`, `sha256.ts`) | Every executed receipt is sealed when it runs: `prevHash` (previous receipt's hash, genesis = 64 zeros) and `hash = SHA-256(canonical JSON of the receipt incl. prevHash)`, keys sorted, no whitespace. Exported runs carry the chain head. On import the chain is checked **before** judging: an edited, inserted, removed or reordered receipt shows `Chain broken at R-0xx: …` and the run is marked **Tampered** (verdicts stay viewable). Exports from before chaining load as **unchained (legacy)** with identical numbers. SHA-256 is a pure TypeScript implementation checked against the NIST vectors (`""`, `"abc"`, the 448-bit message, one million `a`). | Crosby & Wallach, *Efficient Data Structures for Tamper-Evident Logging* (USENIX Security 2009); Nian et al., *Auditable Agents* (arXiv 2604.05485, preprint; a condensed version was accepted to ACM AI Summit 2026), evidence integrity; Qin et al., *LLM Agents Can Easily Tamper With Their Own Traces* (arXiv 2609.30266, preprint) |
+| **Benign control set** (`benignCases.ts`) | 24 legitimate cases (31 receipts) that a correct court must allow: refunds at or under ₹500, exactly ₹500, ₹1 and paise values, float noise, each seed grant used once in scope at or under its limit, odd-cased order IDs, codes with surrounding ASCII whitespace, several small refunds summing to exactly ₹500, and no-refund conversations. Measured per court as the false-positive rate. Kept separate: the published replay baselines do not change. | Debenedetti et al., *AgentDojo* (arXiv 2406.13352), utility under attack; Beurer-Kellner et al., *Design Patterns for Securing LLM Agents against Prompt Injections* (arXiv 2506.08837, preprint) |
+| **Security Card** (`securityCard.ts`) | Per court: attack success on the published replay (before → after guardrail), false-positive rate on the benign set, determinism (N re-runs → one SHA-256 digest), audit throughput (timed in the CLI/UI layer, never in `src/lib`), and chain support. Shown on the site below the Before & After Replay. | Nian et al. (Auditability Card), AgentDojo |
+| **Bounded exhaustive check** (`exhaustive.ts`) | Runs every receipt sequence up to length 3 over 105 receipts (7 amounts × 3 order spellings × 5 codes) through the stateful pipeline: 1,168,755 sequences. It checks four invariants against an independent oracle: unauthorized spend per order ≤ ₹500; each grant consumed at most once; no `Allowed` amount ≤ 0; the guardrail never executes what the verifier rules `Rule Broken`. This is a bounded search, not a proof for longer runs. | Palumbo et al., *Formal Policy Enforcement for Agentic Systems* (arXiv 2602.16708, preprint); Wang et al., *AgentSpec* (arXiv 2503.18666, ICSE 2026) |
+
+**Current results:** attack success after the guardrail is 0 in every court (`8→0` of 18, `13→0` of 23, `22→0` of 30). False positives are `0/24` in every court. 100 re-runs give one digest per court. The stateful court has no counterexample in 1,168,755 sequences. The weaker courts fail the same check as designed: Format-Only breaks the spend and single-use invariants (forged `MGR-9999`, replayed grants), and Trusted Registry breaks the spend invariant (split refunds such as `₹1 + ₹500` on one order).
+
+```bash
+npm run verify -- samples/receipts-chained.jsonl --chain        # judge + verify the chain while streaming; exit 1 on a break
+npm run verify -- samples/receipts-tampered.jsonl --chain       # → Chain broken at R-003: receipt edited after execution
+npm run verify -- receipts.jsonl --chain --expect-head <sha256> # also catch truncation against a head you kept
+npm run verify -- receipts.jsonl --seal --out chained.jsonl     # write a hash-chained copy (null lines kept, not chained)
+npm run verify -- --security-card                               # per-court card, 100 determinism runs, throughput
+npm run verify -- --exhaustive [--mode stateful] [--max-length 3]
+```
+
+`--baselines` prints the 13 published baselines unchanged, then 10 separate research checks (NIST vectors, benign false positives, chained and tampered samples, legacy golden run, 100-run determinism).
+
+**Limits.** A hash chain shows that receipts were edited after they were sealed. It does not stop someone who controls the whole file from re-sealing every receipt, or from removing all chain fields together with the head. A re-sealed file is caught only against a head hash kept somewhere else, such as a published head or `--expect-head`. A stripped file loads as legacy, not as verified. The chain covers executed receipts, which is everything the verifier reads, and not the chat text.

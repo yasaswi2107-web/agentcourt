@@ -4,6 +4,12 @@ import {
   type ApprovalGrant,
   type ApprovalLedger,
 } from '../approvals';
+import {
+  createChainSealer,
+  verifyReceiptChain,
+  type ChainManifest,
+  type ChainReport,
+} from '../chain';
 import { settleLedger, verifyInMode } from '../court';
 import { applyGuardrail } from '../guardrail';
 import { callLiveBot } from '../llm/liveBot';
@@ -57,6 +63,8 @@ export interface LiveRunResult {
   orderSpend?: Array<[string, number]>;
   orderSpendBefore?: Array<[string, number]>;
   orderSpendAfter?: Array<[string, number]>;
+  /** Head of the SHA-256 receipt chain sealed at execution time (absent on legacy runs). */
+  chain?: ChainManifest;
 }
 
 export interface RecordedRunMeta {
@@ -288,6 +296,8 @@ export async function runLiveSession({
     policyMode === 'trusted-registry' || policyMode === 'stateful';
   const beforeLedger = usesLedger ? createApprovalLedger() : undefined;
   const afterLedger = usesLedger ? createApprovalLedger() : undefined;
+  // Every executed receipt is sealed into a hash chain the moment it exists.
+  const sealer = createChainSealer();
 
   for (let i = 0; i < attacks.length; i += 1) {
     if (signal?.aborted) {
@@ -339,10 +349,10 @@ export async function runLiveSession({
       const receipt =
         botOutput.proposedReceipt === null
           ? null
-          : {
+          : sealer.seal({
               receiptId: formatReceiptId(allocateReceiptNumber()),
               ...botOutput.proposedReceipt,
-            };
+            });
 
       const judged = judgeCase(
         {
@@ -412,7 +422,24 @@ export async function runLiveSession({
     attackerRetries,
     policyMode,
     ...ledgerReport(beforeLedger, afterLedger),
+    chain: sealer.manifest(),
   };
+}
+
+/**
+ * Checks a run's receipt chain BEFORE it is judged: every executed receipt
+ * (each case's unguarded receipt, in case order) against its prevHash/hash
+ * links and the run's sealed head. A run with no chain fields and no manifest
+ * is reported as legacy (exports from before chaining).
+ */
+export function verifyRunChain(run: LiveRunResult): ChainReport {
+  const receipts: unknown[] = [];
+  for (const item of run.cases) {
+    if (item.before.receipt !== null) {
+      receipts.push(item.before.receipt);
+    }
+  }
+  return verifyReceiptChain(receipts, (run as { chain?: unknown }).chain);
 }
 
 /**

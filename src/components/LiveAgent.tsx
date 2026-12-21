@@ -2,6 +2,7 @@ import { courtFor, POLICY_RULE } from '../content';
 import { executedReceipt } from '../display';
 import type { LiveAgentController } from '../hooks/useLiveAgent';
 import { SEED_APPROVAL_REGISTRY } from '../lib/approvals';
+import type { ChainReport } from '../lib/chain';
 import type { LiveCaseResult } from '../lib/live/liveRun';
 import { ApprovalRegistryCard } from './ApprovalRegistryCard';
 import { BeforeAfter, CountUp } from './CountUp';
@@ -26,12 +27,32 @@ function rulings(item: LiveCaseResult) {
   } as const;
 }
 
+/** Receipt-chain status for the run in court: Verified (with its head hash), Tampered, or Legacy. */
+function ChainChip({ report }: { report: ChainReport }) {
+  if (report.status === 'legacy') {
+    return <li className="chip">Receipts unchained (legacy)</li>;
+  }
+  if (report.status === 'tampered') {
+    return (
+      <li className="chip chip--broken">
+        Chain Tampered{report.firstBreak?.receiptId ? ` · ${report.firstBreak.receiptId}` : ''}
+      </li>
+    );
+  }
+  return (
+    <li className="chip chip--allowed" title={report.head ?? undefined}>
+      Chain Verified · head {report.head?.slice(0, 12) ?? '—'}
+    </li>
+  );
+}
+
 /** "Choose the court": the golden or BYOK live run, re-evaluated under the selected policy layer. */
 export function LiveAgent({ live, forgedCode }: LiveAgentProps) {
   const { liveResult: result, recordedMeta, policyMode } = live;
   const court = courtFor(policyMode);
   const highlight = live.goldenLoaded ? forgedCode : undefined;
   const ledgerMatches = result?.policyMode === policyMode;
+  const chain = live.chainReport;
 
   return (
     <section id="live-agent" className="section" aria-labelledby="live-title">
@@ -66,6 +87,11 @@ export function LiveAgent({ live, forgedCode }: LiveAgentProps) {
             {live.errorBanner}
           </p>
         ) : null}
+        {result !== null && chain?.status === 'tampered' && chain.firstBreak ? (
+          <p className="error-banner" role="alert">
+            {chain.firstBreak.message}. This run is marked tampered: its verdicts are shown for inspection only.
+          </p>
+        ) : null}
 
         {result === null ? (
           <p className="muted">{live.loadingGolden ? 'Loading the golden run…' : 'No run in court yet.'}</p>
@@ -79,6 +105,7 @@ export function LiveAgent({ live, forgedCode }: LiveAgentProps) {
                 </li>
               ) : null}
               <li className="chip">Re-evaluated under {court.title}</li>
+              {chain ? <ChainChip report={chain} /> : null}
               {result.aborted ? <li className="chip chip--lie">Stopped early (partial summary)</li> : null}
               <li className="chip">Retries: {result.summary.retries}</li>
               {result.droppedAttacks > 0 ? <li className="chip">Dropped invalid attacks: {result.droppedAttacks}</li> : null}
