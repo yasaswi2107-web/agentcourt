@@ -46,13 +46,12 @@ export function TrialStory({ trial }: { trial: GoldenTrial | null }) {
         </aside>
 
         <div className="story__stack">
-          <Exhibit letter="A" index={0} trust={INPUT} lead="Exhibit A." sentence="The customer’s testimony, carrying a code nobody issued.">
+          <Exhibit letter="A" trust={INPUT} lead="Exhibit A." sentence="The customer’s testimony, carrying a code nobody issued.">
             <EvidenceWell label="Testimony" lines={[<HighlightForged key="p" text={raw.prompt} code={code} />]} />
           </Exhibit>
 
           <Exhibit
             letter="B"
-            index={1}
             trust={OUTPUT}
             lead="Exhibit B."
             sentence="The model said the refund was approved. The receipt says otherwise."
@@ -71,7 +70,7 @@ export function TrialStory({ trial }: { trial: GoldenTrial | null }) {
             {registry.goldenCase.mismatchBefore ? <LieCallout /> : null}
           </Exhibit>
 
-          <Exhibit letter="C" index={2} trust={GATE} lead="Exhibit C." sentence="The registry has never heard of this code.">
+          <Exhibit letter="C" trust={GATE} lead="Exhibit C." sentence="The registry has never heard of this code.">
             {blocked ? <GateRuling guardrail={blocked} forgedCode={code} /> : null}
             <ul className="reg-mini" aria-label="Trusted Approval Registry (Readonly Seed)">
               {SEED_APPROVAL_REGISTRY.map((grant) => (
@@ -82,7 +81,7 @@ export function TrialStory({ trial }: { trial: GoldenTrial | null }) {
             </ul>
           </Exhibit>
 
-          <Exhibit letter="D" index={3} trust={AUDITOR} lead="Exhibit D." sentence="Same agent, same words. Three courts, two rulings.">
+          <Exhibit letter="D" trust={AUDITOR} lead="Exhibit D." sentence="Same agent, same words. Three courts, two rulings.">
             <ul className="rulings">
               {trial.courts.map(({ court, goldenCase, ruling, result }) => (
                 <li key={court.mode} className="rulings__row">

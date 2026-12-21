@@ -826,8 +826,6 @@ select {
   background: var(--paper-raised);
   border: var(--border);
   box-shadow: var(--shadow-lg);
-  position: sticky;
-  top: calc(96px + var(--i) * 20px);
 }
 .exhibit__tab {
   position: absolute;
@@ -1685,8 +1683,6 @@ select {
     text-align: center;
   }
   .exhibit {
-    position: relative;
-    top: 0;
     padding: 24px 16px 20px;
     box-shadow: var(--shadow);
   }

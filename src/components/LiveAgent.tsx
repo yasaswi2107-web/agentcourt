@@ -55,7 +55,7 @@ export function LiveAgent({ live, forgedCode }: LiveAgentProps) {
               : 'Golden run loaded. Flip to Format-Only to see MGR-9999 slip through.'}
           </p>
         ) : null}
-        {live.progressText ? (
+        {live.progressText && !(live.goldenLoaded && recordedMeta) ? (
           <p className="mono" role="status" aria-live="polite">
             {live.progressText}
           </p>

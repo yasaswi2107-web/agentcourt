@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { TrustKind } from '../content';
 import { BOT_LIE } from '../display';
 import { TrustBadge } from './TrustBadge';
@@ -8,15 +8,13 @@ interface ExhibitProps {
   trust: { kind: TrustKind; label: string };
   lead: string;
   sentence: string;
-  index: number;
   children: ReactNode;
 }
 
-export function Exhibit({ letter, trust, lead, sentence, index, children }: ExhibitProps) {
+export function Exhibit({ letter, trust, lead, sentence, children }: ExhibitProps) {
   return (
     <article
       className="exhibit"
-      style={{ '--i': index } as CSSProperties}
       aria-labelledby={`exhibit-${letter}`}
     >
       <span className="exhibit__tab label">Exhibit {letter}</span>
