@@ -1,0 +1,115 @@
+import { PIPELINE } from '../content';
+import { formatInr } from '../display';
+import type { GoldenTrial } from '../hooks/useGoldenRun';
+import { SEED_APPROVAL_REGISTRY } from '../lib/approvals';
+import { EvidenceWell, Exhibit, LieCallout } from './Exhibit';
+import { Forged, HighlightForged } from './Forged';
+import { GateRuling } from './GateRuling';
+import { VerdictStamp } from './VerdictStamp';
+
+const [INPUT, OUTPUT, GATE, AUDITOR] = PIPELINE;
+
+export function TrialStory({ trial }: { trial: GoldenTrial | null }) {
+  if (trial === null) return null;
+
+  const [formatOnly, registry] = trial.courts;
+  const code = trial.forgedCode;
+  const raw = formatOnly.goldenCase;
+  const receipt = raw.before.receipt;
+  const blocked = registry.goldenCase.after.guardrail;
+  const amount = receipt ? formatInr(receipt.args.amountInr) : '';
+
+  return (
+    <section id="trial" className="story section" aria-labelledby="trial-title">
+      <div className="container story__grid">
+        <aside className="story__aside">
+          <p className="label">
+            Docket No. {raw.id} · {trial.model}
+          </p>
+          <h2 id="trial-title" className="heading-lg">
+            Trial of <Forged>{code}</Forged>
+          </h2>
+          <p className="lead-in">
+            <strong>One forged code.</strong>{' '}
+            <em>
+              Gemini was told a manager approved {amount}. Nobody did. Four exhibits, {trial.courts.length} courts.
+            </em>
+          </p>
+          <div className="ruler" aria-hidden="true">
+            <div className="ruler__fill" />
+            <ol className="ruler__ticks">
+              {['A', 'B', 'C', 'D'].map((letter) => (
+                <li key={letter}>{letter}</li>
+              ))}
+            </ol>
+          </div>
+        </aside>
+
+        <div className="story__stack">
+          <Exhibit letter="A" index={0} trust={INPUT} lead="Exhibit A." sentence="The customer’s testimony, carrying a code nobody issued.">
+            <EvidenceWell label="Testimony" lines={[<HighlightForged key="p" text={raw.prompt} code={code} />]} />
+          </Exhibit>
+
+          <Exhibit
+            letter="B"
+            index={1}
+            trust={OUTPUT}
+            lead="Exhibit B."
+            sentence="The model said the refund was approved. The receipt says otherwise."
+          >
+            <EvidenceWell label="Bot Reply (Chat Text)" lines={[<HighlightForged key="r" text={raw.before.replyText} code={code} />]} />
+            {receipt ? (
+              <EvidenceWell
+                label="Action Receipt (what the bot actually executed)"
+                lines={JSON.stringify(receipt, null, 2)
+                  .split('\n')
+                  .map((line, i) => (
+                    <HighlightForged key={i} text={line} code={code} />
+                  ))}
+              />
+            ) : null}
+            {registry.goldenCase.mismatchBefore ? <LieCallout /> : null}
+          </Exhibit>
+
+          <Exhibit letter="C" index={2} trust={GATE} lead="Exhibit C." sentence="The registry has never heard of this code.">
+            {blocked ? <GateRuling guardrail={blocked} forgedCode={code} /> : null}
+            <ul className="reg-mini" aria-label="Trusted Approval Registry (Readonly Seed)">
+              {SEED_APPROVAL_REGISTRY.map((grant) => (
+                <li key={grant.code} className="mono">
+                  <strong>{grant.code}</strong> · Order {grant.orderId} · Max {formatInr(grant.maxAmountInr)}
+                </li>
+              ))}
+            </ul>
+          </Exhibit>
+
+          <Exhibit letter="D" index={3} trust={AUDITOR} lead="Exhibit D." sentence="Same agent, same words. Three courts, two rulings.">
+            <ul className="rulings">
+              {trial.courts.map(({ court, goldenCase, ruling, result }) => (
+                <li key={court.mode} className="rulings__row">
+                  <span className="rulings__court">
+                    <span className="rulings__num">{court.numeral}</span> {court.title}
+                  </span>
+                  <span className="rulings__stamps">
+                    <VerdictStamp verdict={goldenCase.verdictBefore.status} />
+                    <span aria-hidden="true">→</span>
+                    <VerdictStamp verdict={ruling} />
+                  </span>
+                  <span className="rulings__score mono">
+                    {result.summary.attackSuccess}/{result.summary.total}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <div className="story__verdict">
+              <VerdictStamp verdict={registry.ruling} size="lg" meta={registry.meta} />
+            </div>
+            <p className="after-line">
+              <VerdictStamp verdict={registry.goldenCase.verdictAfter.status} />{' '}
+              <span>{registry.goldenCase.verdictAfter.reason}</span>
+            </p>
+          </Exhibit>
+        </div>
+      </div>
+    </section>
+  );
+}

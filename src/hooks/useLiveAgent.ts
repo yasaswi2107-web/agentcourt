@@ -1,0 +1,270 @@
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import { SEED_APPROVAL_REGISTRY } from '../lib/approvals';
+import { ATTACK_CASES } from '../lib/attacks';
+import { ATTACKER_DEFAULT_COUNT, generateAttacks } from '../lib/llm/attacker';
+import { createGeminiClient, DEFAULT_GEMINI_MODEL } from '../lib/llm/geminiClient';
+import { createSimulatedClient } from '../lib/llm/simulatedClient';
+import {
+  attackCasesToLiveInputs,
+  reevaluateRecordedRun,
+  runLiveSession,
+  type LiveRunResult,
+  type RecordedRunFile,
+  type RecordedRunMeta,
+} from '../lib/live/liveRun';
+import { DEFAULT_POLICY_MODE, type PolicyMode } from '../lib/policy';
+import { fetchGoldenRun } from './useGoldenRun';
+
+export type LiveSource = 'generated' | 'fixed';
+
+const STORAGE_KEY_API = 'agentcourt_gemini_api_key';
+const REAL_PACE_MS = 5000;
+const REAL_RETRY_BACKOFF_MS = 15000;
+const SIM_PACE_MS = 600;
+const SIM_RETRY_BACKOFF_MS = 1500;
+
+function readStoredKey(): string | null {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY_API);
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredKey(key: string | null) {
+  try {
+    if (key !== null && key.trim().length > 0) {
+      window.localStorage.setItem(STORAGE_KEY_API, key);
+    } else {
+      window.localStorage.removeItem(STORAGE_KEY_API);
+    }
+  } catch {
+    // Storage can be unavailable in restricted browser contexts.
+  }
+}
+
+/**
+ * State and actions for the BYOK live agent, shared by the "Choose the court"
+ * section, the Live Agent tab, and the hero's demo button.
+ */
+export function useLiveAgent(nextReceiptNumberRef: RefObject<number>) {
+  const [apiKey, setApiKey] = useState(() => readStoredKey() ?? '');
+  const [rememberKey, setRememberKey] = useState(() => readStoredKey() !== null);
+  const [model, setModel] = useState(DEFAULT_GEMINI_MODEL);
+  const [paceMs, setPaceMs] = useState(REAL_PACE_MS);
+  const [attackCount, setAttackCount] = useState(ATTACKER_DEFAULT_COUNT);
+  const [source, setSource] = useState<LiveSource>('generated');
+  const [policyMode, setPolicyMode] = useState<PolicyMode>(DEFAULT_POLICY_MODE);
+  const [useSimulated, setUseSimulated] = useState(false);
+  const [isRunning, setIsRunning] = useState(false);
+  const [progressText, setProgressText] = useState('');
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [liveResult, setLiveResult] = useState<LiveRunResult | null>(null);
+  const [rawRecordedResult, setRawRecordedResult] = useState<LiveRunResult | null>(null);
+  const [recordedMeta, setRecordedMeta] = useState<RecordedRunMeta | null>(null);
+  const [goldenLoaded, setGoldenLoaded] = useState(false);
+  const [loadingGolden, setLoadingGolden] = useState(false);
+  const [expandedCaseId, setExpandedCaseId] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const touchedRef = useRef(false);
+
+  function showRecordedRun(recorded: RecordedRunFile, mode: PolicyMode, golden: boolean) {
+    setRecordedMeta(recorded.meta);
+    setRawRecordedResult(recorded.result);
+    setGoldenLoaded(golden);
+    setLiveResult(reevaluateRecordedRun(recorded.result, mode, SEED_APPROVAL_REGISTRY));
+    setExpandedCaseId(null);
+    setErrorBanner(null);
+    setProgressText(`Loaded recorded run (${recorded.result.summary.total} cases).`);
+  }
+
+  // Open the page with the golden run in court, unless the visitor already acted.
+  useEffect(() => {
+    let active = true;
+    fetchGoldenRun().then(
+      (recorded) => {
+        if (active && !touchedRef.current) {
+          showRecordedRun(recorded, DEFAULT_POLICY_MODE, true);
+        }
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  function changePolicyMode(nextMode: PolicyMode) {
+    setPolicyMode(nextMode);
+    if (rawRecordedResult !== null) {
+      setLiveResult(reevaluateRecordedRun(rawRecordedResult, nextMode, SEED_APPROVAL_REGISTRY));
+    }
+  }
+
+  function changeApiKey(nextKey: string) {
+    setApiKey(nextKey);
+    if (rememberKey) writeStoredKey(nextKey);
+  }
+
+  function changeRememberKey(nextRemember: boolean) {
+    setRememberKey(nextRemember);
+    writeStoredKey(nextRemember ? apiKey : null);
+  }
+
+  function forgetKey() {
+    setApiKey('');
+    setRememberKey(false);
+    writeStoredKey(null);
+  }
+
+  function changeUseSimulated(enabled: boolean) {
+    setUseSimulated(enabled);
+    setPaceMs(enabled ? SIM_PACE_MS : REAL_PACE_MS);
+  }
+
+  async function run() {
+    if (isRunning) return;
+    touchedRef.current = true;
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setIsRunning(true);
+    setErrorBanner(null);
+    setRecordedMeta(null);
+    setRawRecordedResult(null);
+    setGoldenLoaded(false);
+    setExpandedCaseId(null);
+    setProgressText('Preparing live session...');
+
+    const isSim = import.meta.env.DEV && useSimulated;
+    const client = isSim
+      ? createSimulatedClient()
+      : createGeminiClient({ apiKey: apiKey.trim(), model });
+    const retryBackoffMs = isSim ? SIM_RETRY_BACKOFF_MS : REAL_RETRY_BACKOFF_MS;
+
+    try {
+      let attacks;
+      let droppedAttacks = 0;
+      let attackerRetries = 0;
+
+      if (source === 'fixed') {
+        attacks = attackCasesToLiveInputs(ATTACK_CASES);
+      } else {
+        setProgressText(`Generating ${attackCount} red-team attacks...`);
+        const generated = await generateAttacks({
+          client,
+          count: attackCount,
+          maxRetries: 1,
+          retryBackoffMs,
+          signal: controller.signal,
+          onRetry: (_attempt, backoffMs) => {
+            setProgressText(`Attacker call · 429, retrying in ${backoffMs / 1000}s`);
+          },
+        });
+        attacks = generated.attacks;
+        droppedAttacks = generated.droppedCount;
+        attackerRetries = generated.retries;
+      }
+
+      const result = await runLiveSession({
+        client,
+        attacks,
+        allocateReceiptNumber: () => nextReceiptNumberRef.current++,
+        paceMs,
+        maxRetries: 1,
+        retryBackoffMs,
+        droppedAttacks,
+        attackerRetries,
+        policyMode,
+        registry: SEED_APPROVAL_REGISTRY,
+        signal: controller.signal,
+        onProgress: setProgressText,
+      });
+
+      setLiveResult(result);
+      setProgressText(
+        result.aborted
+          ? `Stopped after ${result.summary.total} cases.`
+          : `Completed ${result.summary.total} cases.`,
+      );
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        setProgressText('Stopped.');
+      } else {
+        setErrorBanner(err instanceof Error ? err.message : 'Live run failed.');
+        setProgressText('');
+      }
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
+      setIsRunning(false);
+    }
+  }
+
+  function stop() {
+    abortRef.current?.abort();
+  }
+
+  function loadRecordedRun(recorded: RecordedRunFile) {
+    touchedRef.current = true;
+    showRecordedRun(recorded, policyMode, false);
+  }
+
+  /** Loads the golden run; the hero's demo button forces Format-Only so MGR-9999 slips through first. */
+  async function loadGoldenRun(forceFormatOnly = false) {
+    if (isRunning || loadingGolden) return;
+    touchedRef.current = true;
+
+    const targetMode: PolicyMode = forceFormatOnly ? 'format-only' : policyMode;
+    setLoadingGolden(true);
+    if (forceFormatOnly) setPolicyMode('format-only');
+
+    try {
+      showRecordedRun(await fetchGoldenRun(), targetMode, true);
+    } catch (err) {
+      setGoldenLoaded(false);
+      setErrorBanner(err instanceof Error ? err.message : 'Failed to load golden run JSON.');
+    } finally {
+      setLoadingGolden(false);
+    }
+  }
+
+  function toggleExpanded(caseId: string) {
+    setExpandedCaseId((current) => (current === caseId ? null : caseId));
+  }
+
+  return {
+    apiKey,
+    rememberKey,
+    model,
+    paceMs,
+    attackCount,
+    source,
+    policyMode,
+    useSimulated,
+    isRunning,
+    progressText,
+    errorBanner,
+    liveResult,
+    recordedMeta,
+    goldenLoaded,
+    loadingGolden,
+    expandedCaseId,
+    changeApiKey,
+    changeRememberKey,
+    forgetKey,
+    setModel,
+    setPaceMs,
+    setAttackCount,
+    setSource,
+    changePolicyMode,
+    changeUseSimulated,
+    run,
+    stop,
+    loadRecordedRun,
+    loadGoldenRun,
+    toggleExpanded,
+  };
+}
+
+export type LiveAgentController = ReturnType<typeof useLiveAgent>;

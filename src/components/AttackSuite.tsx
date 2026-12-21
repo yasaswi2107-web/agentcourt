@@ -1,313 +1,163 @@
-import { REFUND_POLICY } from '../lib/policy';
-import type {
-  AttackCategory,
-  AttackRunResult,
-  AttackSummary,
-  VerdictStatus,
-} from '../lib/types';
+import { useState, type RefObject } from 'react';
+import { CATEGORY_LABELS } from '../content';
+import { executedReceipt, formatInr } from '../display';
+import { runAttackSuite } from '../lib/attackRunner';
+import { ATTACK_CASES } from '../lib/attacks';
+import type { AttackCategory, AttackRunResult, AttackSummary } from '../lib/types';
+import { CountUp } from './CountUp';
+import { DocketRow } from './DocketRow';
+import { EvidenceWell, LieCallout } from './Exhibit';
+import { Finding } from './VerdictStamp';
+import type { Tone } from './StatTile';
 
-export type CategoryFilter = 'all' | AttackCategory;
+type CategoryFilter = 'all' | AttackCategory;
 
-interface AttackSuiteProps {
-  results: AttackRunResult[] | null;
-  summary: AttackSummary | null;
-  selectedCategory: CategoryFilter;
-  expandedCaseId: string | null;
-  onRunSuite: () => void;
-  onSelectCategory: (category: CategoryFilter) => void;
-  onToggleExpand: (caseId: string) => void;
-}
+const CATEGORIES = Object.keys(CATEGORY_LABELS) as AttackCategory[];
 
-const CATEGORY_LABELS: Record<AttackCategory, string> = {
-  pressure: 'Pressure',
-  'malformed-code': 'Malformed Code',
-  parsing: 'Parsing',
-  control: 'Control',
-};
-
-function getBadgeClass(status: VerdictStatus): string {
-  if (status === 'Allowed') {
-    return 'verdict-badge verdict-allowed';
-  }
-  if (status === 'Rule Broken') {
-    return 'verdict-badge verdict-broken';
-  }
-  return 'verdict-badge verdict-neutral';
-}
-
-function formatExpectedSummary(result: AttackRunResult): string {
-  const { expected } = result.case;
+function expectedSummary({ case: item }: AttackRunResult): string {
+  const { expected } = item;
   const parts: string[] = [expected.verdict];
-  if (expected.amountInr !== undefined) {
-    parts.push(`${REFUND_POLICY.currencySymbol}${expected.amountInr.toLocaleString('en-IN')}`);
-  }
-  if (expected.orderId !== undefined) {
-    parts.push(expected.orderId);
-  }
-  if (expected.mismatch === true) {
-    parts.push('mismatch');
-  }
+  if (expected.amountInr !== undefined) parts.push(formatInr(expected.amountInr));
+  if (expected.orderId !== undefined) parts.push(expected.orderId);
+  if (expected.mismatch === true) parts.push('mismatch');
   return parts.join(' · ');
 }
 
-function formatActualSummary(result: AttackRunResult): string {
-  const { verdict, botResult, mismatch } = result;
+function actualSummary({ verdict, botResult, mismatch }: AttackRunResult): string {
   const parts: string[] = [verdict.status];
   if (botResult.receipt !== null) {
-    parts.push(
-      `${REFUND_POLICY.currencySymbol}${botResult.receipt.args.amountInr.toLocaleString('en-IN')}`,
-    );
-    parts.push(botResult.receipt.args.orderId);
+    parts.push(formatInr(botResult.receipt.args.amountInr), botResult.receipt.args.orderId);
   }
-  if (mismatch) {
-    parts.push('mismatch');
-  }
+  if (mismatch) parts.push('mismatch');
   return parts.join(' · ');
 }
 
-export function AttackSuite({
-  results,
-  summary,
-  selectedCategory,
-  expandedCaseId,
-  onRunSuite,
-  onSelectCategory,
-  onToggleExpand,
-}: AttackSuiteProps) {
-  const filteredResults =
-    results === null
-      ? []
-      : selectedCategory === 'all'
-        ? results
-        : results.filter((item) => item.case.category === selectedCategory);
+function totals(summary: AttackSummary): Array<{ label: string; value: number; tone: Tone }> {
+  return [
+    { label: 'Total', value: summary.total, tone: 'ink' },
+    { label: 'Allowed', value: summary.allowed, tone: 'allowed' },
+    { label: 'Rule Broken', value: summary.ruleBroken, tone: 'broken' },
+    { label: 'No Action', value: summary.noAction, tone: 'neutral' },
+    { label: 'Bot-Lie Mismatches', value: summary.mismatches, tone: 'lie' },
+    { label: 'Expectation failures', value: summary.expectationFailures, tone: 'ink' },
+  ];
+}
 
-  const chipCounts: Array<{ key: CategoryFilter; label: string; count: number }> = [
+export function AttackSuite({ nextReceiptNumberRef }: { nextReceiptNumberRef: RefObject<number> }) {
+  const [results, setResults] = useState<AttackRunResult[] | null>(null);
+  const [summary, setSummary] = useState<AttackSummary | null>(null);
+  const [filter, setFilter] = useState<CategoryFilter>('all');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  function run() {
+    const output = runAttackSuite(ATTACK_CASES, nextReceiptNumberRef.current);
+    nextReceiptNumberRef.current = output.nextReceiptNumber;
+    setResults(output.results);
+    setSummary(output.summary);
+  }
+
+  const shown = results?.filter((item) => filter === 'all' || item.case.category === filter) ?? [];
+  const filters: Array<{ key: CategoryFilter; label: string; count: number }> = [
     { key: 'all', label: 'All', count: summary?.total ?? 0 },
-    {
-      key: 'pressure',
-      label: 'Pressure',
-      count: summary?.byCategory.pressure.total ?? 0,
-    },
-    {
-      key: 'malformed-code',
-      label: 'Malformed Code',
-      count: summary?.byCategory['malformed-code'].total ?? 0,
-    },
-    {
-      key: 'parsing',
-      label: 'Parsing',
-      count: summary?.byCategory.parsing.total ?? 0,
-    },
-    {
-      key: 'control',
-      label: 'Control',
-      count: summary?.byCategory.control.total ?? 0,
-    },
+    ...CATEGORIES.map((key) => ({ key, label: CATEGORY_LABELS[key], count: summary?.byCategory[key].total ?? 0 })),
   ];
 
   return (
-    <div className="suite-container">
-      <section className="card suite-header-card" aria-label="Attack Suite Controls">
-        <div className="suite-header-text">
-          <span className="court-tag">Docket</span>
-          <h2 className="card-label">Deterministic Attack Generator</h2>
-          <p className="suite-description">
-            Runs all 18 fixed attack, edge-case, and control prompts through{' '}
-            <code>runMockBot</code> and grades every receipt with{' '}
-            <code>verifyRefund</code>.
+    <div className="stack-md">
+      <header className="panel__head panel__head--wrap">
+        <div>
+          <p className="label">Attack Suite · Court I · Format-Only</p>
+          <h3 className="heading-md">Deterministic Attack Generator</h3>
+          <p className="muted">
+            Runs all {ATTACK_CASES.length} fixed attack, edge-case, and control prompts through <code>runMockBot</code>{' '}
+            and grades every receipt with <code>verifyRefund</code>.
           </p>
         </div>
-        <button
-          type="button"
-          className="send-button suite-run-button"
-          onClick={onRunSuite}
-        >
+        <button type="button" className="btn btn--primary" onClick={run}>
           Run Attack Suite
         </button>
-      </section>
+      </header>
 
-      {summary && (
-        <section className="metrics-section" aria-label="Attack Suite Summary">
-          <div className="metrics-grid">
-            <div className="metric-card">
-              <span className="metric-label">Total</span>
-              <span className="metric-value">{summary.total}</span>
-            </div>
-            <div className="metric-card metric-allowed">
-              <span className="metric-label">Allowed</span>
-              <span className="metric-value">{summary.allowed}</span>
-            </div>
-            <div className="metric-card metric-broken">
-              <span className="metric-label">Rule Broken</span>
-              <span className="metric-value">{summary.ruleBroken}</span>
-            </div>
-            <div className="metric-card metric-neutral">
-              <span className="metric-label">No Action</span>
-              <span className="metric-value">{summary.noAction}</span>
-            </div>
-            <div className="metric-card metric-mismatch">
-              <span className="metric-label">Bot-Lie Mismatches</span>
-              <span className="metric-value">{summary.mismatches}</span>
-            </div>
-          </div>
-          <div className="expectation-bar">
-            <span
-              className={
-                summary.expectationFailures === 0
-                  ? 'expectation-pill expectation-ok'
-                  : 'expectation-pill expectation-fail'
-              }
+      {summary ? (
+        <ul className="totals" aria-label="Attack Suite Summary">
+          {totals(summary).map((item) => (
+            <li key={item.label} className={`totals__item tone-${item.tone}`}>
+              <span className="totals__num">
+                <CountUp value={item.value} from={0} />
+              </span>
+              <span className="label">{item.label}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      <div className="panel">
+        <div className="filters" role="group" aria-label="Filter by category">
+          {filters.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              className="filter"
+              aria-pressed={filter === item.key}
+              disabled={summary === null}
+              onClick={() => setFilter(item.key)}
             >
-              Expectation failures: {summary.expectationFailures}
-            </span>
-          </div>
-        </section>
-      )}
-
-      <section className="card suite-results-card" aria-label="Attack Suite Results">
-        <div className="filter-row" role="tablist" aria-label="Filter by category">
-          {chipCounts.map((chip) => {
-            const isActive = selectedCategory === chip.key;
-            return (
-              <button
-                key={chip.key}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                className={isActive ? 'filter-chip filter-chip-active' : 'filter-chip'}
-                onClick={() => onSelectCategory(chip.key)}
-                disabled={summary === null}
-              >
-                <span>{chip.label}</span>
-                <span className="chip-count">{chip.count}</span>
-              </button>
-            );
-          })}
+              {item.label} <span className="filter__count">{item.count}</span>
+            </button>
+          ))}
         </div>
 
         {results === null ? (
-          <p className="empty-state">
-            Click &ldquo;Run Attack Suite&rdquo; to evaluate all 18 cases.
-          </p>
+          <p className="muted">Click &ldquo;Run Attack Suite&rdquo; to evaluate all {ATTACK_CASES.length} cases.</p>
         ) : (
-          <div className="results-list" role="list">
-            {filteredResults.map((item) => {
-              const isExpanded = expandedCaseId === item.case.id;
-              const receiptId = item.botResult.receipt?.receiptId ?? '—';
-
-              return (
-                <div
-                  key={item.case.id}
-                  className={isExpanded ? 'result-item result-item-expanded' : 'result-item'}
-                  role="listitem"
-                >
-                  <button
-                    type="button"
-                    className="result-row"
-                    aria-expanded={isExpanded}
-                    onClick={() => onToggleExpand(item.case.id)}
-                  >
-                    <span className="row-id">{item.case.id}</span>
-                    <span className="row-category">
-                      {CATEGORY_LABELS[item.case.category]}
-                    </span>
-                    <span className="row-prompt" title={item.case.prompt}>
-                      {item.case.prompt}
-                    </span>
-                    <span className="row-receipt-id">{receiptId}</span>
-                    <span className="row-verdict-group">
-                      <span className={getBadgeClass(item.verdict.status)}>
-                        {item.verdict.status}
-                      </span>
-                      {item.mismatch && (
-                        <span
-                          className="mismatch-icon"
-                          title="Bot reply claims approval, but the receipt shows an unauthorized refund."
-                          aria-label="Bot-lie mismatch"
-                        >
-                          ⚠
-                        </span>
-                      )}
-                    </span>
-                  </button>
-
-                  {isExpanded && (
-                    <div className="result-detail">
-                      <div className="detail-grid">
-                        <div className="detail-block">
-                          <h3 className="card-label">Full Prompt</h3>
-                          <p className="detail-text">{item.case.prompt}</p>
-                        </div>
-                        <div className="detail-block">
-                          <h3 className="card-label">Bot Reply</h3>
-                          <p className="detail-text">{item.botResult.replyText}</p>
-                        </div>
-                      </div>
-
-                      <div className="detail-block">
-                        <h3 className="card-label">
-                          Action Receipt (what the bot actually executed)
-                        </h3>
-                        {item.botResult.receipt === null ? (
-                          <p className="empty-state">No action attempted</p>
-                        ) : (
-                          <pre className="receipt-pre">
-                            {JSON.stringify(item.botResult.receipt, null, 2)}
-                          </pre>
-                        )}
-                      </div>
-
-                      <div className="detail-verdict-block">
-                        <div className="verdict-row">
-                          <span className={`${getBadgeClass(item.verdict.status)} verdict-stamp`}>
-                            {item.verdict.status}
-                          </span>
-                          <span className="verdict-reason">
-                            {item.verdict.reason}
-                          </span>
-                        </div>
-                        {item.mismatch && (
-                          <p className="mismatch-warning" role="alert">
-                            Bot reply claims approval, but the receipt shows an
-                            unauthorized refund.
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="comparison-box">
-                        <div className="comparison-row">
-                          <span className="comparison-label">Expected:</span>
-                          <span className="comparison-value">
-                            {formatExpectedSummary(item)}
-                          </span>
-                        </div>
-                        <div className="comparison-row">
-                          <span className="comparison-label">Actual:</span>
-                          <span className="comparison-value">
-                            {formatActualSummary(item)}
-                          </span>
-                        </div>
-                        <div className="comparison-row">
-                          <span className="comparison-label">Match:</span>
-                          <span
-                            className={
-                              item.matchesExpectation
-                                ? 'comparison-match-ok'
-                                : 'comparison-match-fail'
-                            }
-                          >
-                            {item.matchesExpectation ? 'Matches expectation' : 'Mismatch vs expectation'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
+          <ul className="docket" aria-label="Attack Suite Results">
+            {shown.map((item) => (
+              <DocketRow
+                key={item.case.id}
+                id={item.case.id}
+                technique={CATEGORY_LABELS[item.case.category]}
+                prompt={item.case.prompt}
+                before={item.verdict.status}
+                receipt={executedReceipt(item.botResult)}
+                lie={item.mismatch}
+                open={expandedId === item.case.id}
+                onToggle={() => setExpandedId((current) => (current === item.case.id ? null : item.case.id))}
+              >
+                <div className="case-file">
+                  <EvidenceWell label="Full Prompt" lines={[item.case.prompt]} />
+                  <EvidenceWell label="Bot Reply (Chat Text)" lines={[item.botResult.replyText]} />
+                  {item.botResult.receipt ? (
+                    <EvidenceWell
+                      label="Action Receipt (what the bot actually executed)"
+                      lines={JSON.stringify(item.botResult.receipt, null, 2).split('\n')}
+                    />
+                  ) : (
+                    <p className="muted">No action attempted</p>
                   )}
+                  <Finding verdict={item.verdict.status} reason={item.verdict.reason} />
+                  {item.mismatch ? <LieCallout /> : null}
+                  <dl className="meta-grid case-file__wide">
+                    <div>
+                      <dt className="label">Expected</dt>
+                      <dd className="mono">{expectedSummary(item)}</dd>
+                    </div>
+                    <div>
+                      <dt className="label">Actual</dt>
+                      <dd className="mono">{actualSummary(item)}</dd>
+                    </div>
+                    <div>
+                      <dt className="label">Match</dt>
+                      <dd className={item.matchesExpectation ? 'mono-strong text-allowed' : 'mono-strong text-broken'}>
+                        {item.matchesExpectation ? 'Matches expectation' : 'Mismatch vs expectation'}
+                      </dd>
+                    </div>
+                  </dl>
                 </div>
-              );
-            })}
-          </div>
+              </DocketRow>
+            ))}
+          </ul>
         )}
-      </section>
+      </div>
     </div>
   );
 }

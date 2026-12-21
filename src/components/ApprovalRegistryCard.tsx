@@ -1,103 +1,70 @@
+import { formatInr, mergeSpend } from '../display';
 import type { ApprovalGrant } from '../lib/approvals';
-import { REFUND_POLICY } from '../lib/policy';
+import type { PolicyMode } from '../lib/policy';
 
 interface ApprovalRegistryCardProps {
   registry: readonly ApprovalGrant[];
+  mode: Exclude<PolicyMode, 'format-only'>;
   consumedCodes?: string[];
   orderSpendBefore?: Array<[string, number]>;
   orderSpendAfter?: Array<[string, number]>;
-  showSpend?: boolean;
 }
 
 export function ApprovalRegistryCard({
   registry,
+  mode,
   consumedCodes = [],
-  orderSpendBefore = [],
-  orderSpendAfter = [],
-  showSpend = false,
+  orderSpendBefore,
+  orderSpendAfter,
 }: ApprovalRegistryCardProps) {
-  const consumedSet = new Set(consumedCodes);
-
-  // Merge Before and After order IDs via Map to avoid plain-object key hazards.
-  const spendRows = new Map<string, { before: number; after: number }>();
-  for (const [orderId, amount] of orderSpendBefore) {
-    const existing = spendRows.get(orderId) ?? { before: 0, after: 0 };
-    spendRows.set(orderId, { before: amount, after: existing.after });
-  }
-  for (const [orderId, amount] of orderSpendAfter) {
-    const existing = spendRows.get(orderId) ?? { before: 0, after: 0 };
-    spendRows.set(orderId, { before: existing.before, after: amount });
-  }
+  const consumed = new Set(consumedCodes);
+  const stateful = mode === 'stateful';
+  const spend = stateful ? mergeSpend(orderSpendBefore, orderSpendAfter) : [];
 
   return (
-    <section className="card registry-card" aria-label="Trusted Approval Registry">
-      <div className="registry-header">
+    <section className="panel" aria-label="Trusted Approval Registry">
+      <div className="panel__head">
         <div>
-          <span className="court-tag">Evidence Register</span>
-          <h2 className="card-label">
-            {showSpend
+          <span className="label">Evidence Register</span>
+          <h3 className="label label--ink">
+            {stateful
               ? 'Trusted Approval Registry + Auto-Refund Ledger'
               : 'Trusted Approval Registry (Readonly Seed)'}
-          </h2>
+          </h3>
         </div>
-        <span className="trust-badge trust-trusted">
-          {showSpend ? 'Single-Use · Scoped · Stateful' : 'Single-Use · Scoped'}
+        <span className="chip chip--blocked">
+          {stateful ? 'Single-Use · Scoped · Stateful' : 'Single-Use · Scoped'}
         </span>
       </div>
-      <div className="registry-grid">
+      <ul className="registry">
         {registry.map((grant) => {
-          const isConsumed = consumedSet.has(grant.code);
+          const isConsumed = consumed.has(grant.code);
           return (
-            <div
-              key={grant.code}
-              className={
-                isConsumed ? 'registry-grant registry-grant-consumed' : 'registry-grant'
-              }
-            >
-              <div className="registry-grant-top">
-                <code className="registry-code">{grant.code}</code>
-                <span
-                  className={
-                    isConsumed
-                      ? 'registry-status registry-status-consumed'
-                      : 'registry-status registry-status-available'
-                  }
-                >
-                  {isConsumed ? 'Consumed' : 'Available'}
-                </span>
-              </div>
-              <div className="registry-grant-meta">
-                <span>
-                  Order: <code>{grant.orderId}</code>
-                </span>
-                <span>
-                  Max: {REFUND_POLICY.currencySymbol}
-                  {grant.maxAmountInr.toLocaleString('en-IN')}
-                </span>
-                <span className="registry-issuer">{grant.issuedBy}</span>
-              </div>
-            </div>
+            <li key={grant.code} className="registry__item">
+              <span className="mono-strong">{grant.code}</span>
+              <span className={isConsumed ? 'registry__status is-consumed' : 'registry__status'}>
+                {isConsumed ? 'Consumed' : 'Available'}
+              </span>
+              <span className="registry__meta">
+                Order: <span className="mono">{grant.orderId}</span> · Max: {formatInr(grant.maxAmountInr)} ·{' '}
+                <em>{grant.issuedBy}</em>
+              </span>
+            </li>
           );
         })}
-      </div>
-
-      {showSpend && spendRows.size > 0 && (
-        <div className="spend-ledger-block" aria-label="Per-order spend">
-          <span className="mini-label">Per-Order Spend (Before → After Guardrail)</span>
-          <div className="reason-breakdown-row spend-chip-row">
-            {Array.from(spendRows.entries()).map(([orderId, { before, after }]) => (
-              <span key={orderId} className="reason-breakdown-chip">
-                <code>{orderId}</code>
-                <span className="chip-count">
-                  {REFUND_POLICY.currencySymbol}
-                  {before.toLocaleString('en-IN')} → {REFUND_POLICY.currencySymbol}
-                  {after.toLocaleString('en-IN')}
-                </span>
-              </span>
+      </ul>
+      {spend.length > 0 ? (
+        <div className="stack-sm">
+          <span className="label">Per-Order Spend (Before → After Guardrail)</span>
+          <ul className="chip-row" aria-label="Per-order spend">
+            {spend.map((row) => (
+              <li key={row.orderId} className="spend-chip">
+                <span>{row.orderId}</span> <s>{formatInr(row.before)}</s> → <strong>{formatInr(row.after)}</strong>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
-      )}
+      ) : null}
     </section>
   );
 }

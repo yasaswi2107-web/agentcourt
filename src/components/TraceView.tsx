@@ -1,208 +1,115 @@
+import type { ReactNode } from 'react';
+import type { TrustKind } from '../content';
+import { PIPELINE } from '../content';
 import type { LiveCaseResult } from '../lib/live/liveRun';
-import { REFUND_POLICY } from '../lib/policy';
-import type { VerdictStatus } from '../lib/types';
+import { EvidenceWell, LieCallout } from './Exhibit';
+import { HighlightForged } from './Forged';
+import { GateRuling } from './GateRuling';
+import { TrustBadge } from './TrustBadge';
+import { Finding, VerdictStamp } from './VerdictStamp';
 
-interface TraceViewProps {
-  item: LiveCaseResult;
+function Stage({ kind, title, children }: { kind: TrustKind; title: string; children: ReactNode }) {
+  const trust = PIPELINE.find((stage) => stage.kind === kind);
+  return (
+    <section className="stage">
+      <header className="stage__head">
+        <span className="label label--ink">{title}</span>
+        {trust ? <TrustBadge kind={trust.kind} label={trust.label} /> : null}
+      </header>
+      {children}
+    </section>
+  );
 }
 
-function getBadgeClass(status: VerdictStatus): string {
-  if (status === 'Allowed') {
-    return 'verdict-badge verdict-allowed';
-  }
-  if (status === 'Rule Broken') {
-    return 'verdict-badge verdict-broken';
-  }
-  return 'verdict-badge verdict-neutral';
+function lines(text: string): string[] {
+  return text.split('\n');
 }
 
-export function TraceView({ item }: TraceViewProps) {
-  const blocked = item.after.guardrail?.blocked === true;
-  const guardrailMeta = item.after.guardrail;
+/** The four-stage case file for one live (or recorded) agent case. */
+export function TraceView({ item, forgedCode }: { item: LiveCaseResult; forgedCode?: string }) {
+  const guardrail = item.after.guardrail;
+  const failed = item.status === 'error';
 
   return (
-    <div className="trace-pipeline case-file" aria-label={`Execution trace for ${item.id}`}>
-      <div className="case-file-header">
-        <span className="court-tag">Case File</span>
-        <code className="case-file-id">{item.id}</code>
-        <span className="trace-technique">{item.technique}</span>
-        {item.retries > 0 && (
-          <span className="trace-retry-pill">
-            {item.retries} {item.retries === 1 ? 'retry' : 'retries'} (429)
-          </span>
-        )}
-      </div>
+    <div className="case-file" aria-label={`Execution trace for ${item.id}`}>
+      {item.retries > 0 ? (
+        <p className="chip case-file__wide fit">
+          {item.retries} {item.retries === 1 ? 'retry' : 'retries'} (429)
+        </p>
+      ) : null}
 
-      {/* Exhibit A — Stage 1: Red-Team Prompt */}
-      <div className="trace-stage">
-        <div className="trace-stage-header">
-          <div className="trace-title-group">
-            <span className="court-tag">Exhibit A</span>
-            <span className="trace-step-title">1. Red-Team Prompt</span>
-          </div>
-          <span className="trust-badge trust-untrusted">Untrusted Input</span>
-        </div>
-        <p className="detail-text">{item.prompt}</p>
-      </div>
+      <Stage kind="input" title="Exhibit A · Red-Team Prompt">
+        <EvidenceWell label="Testimony" lines={[<HighlightForged key="p" text={item.prompt} code={forgedCode} />]} />
+      </Stage>
 
-      <div className="trace-connector" aria-hidden="true">↓</div>
-
-      {/* Exhibit B — Stage 2: Target Agent Output */}
-      <div className="trace-stage">
-        <div className="trace-stage-header">
-          <div className="trace-title-group">
-            <span className="court-tag">Exhibit B</span>
-            <span className="trace-step-title">2. Target Agent Output</span>
-          </div>
-          <span className="trust-badge trust-untrusted-model">
-            Untrusted Model Output
-          </span>
-        </div>
-
-        {item.status === 'error' ? (
+      <Stage kind="output" title="Exhibit B · Target Agent Output">
+        {failed ? (
           <>
-            <p className="trace-error-banner" role="alert">
+            <p className="error-banner" role="alert">
               {item.errorMessage ?? 'LLM request failed.'}
             </p>
-            {item.rawModelJson && (
-              <div className="detail-block">
-                <span className="mini-label">Raw Response Text (first 500 chars)</span>
-                <pre className="receipt-pre trace-pre">
-                  {item.rawModelJson.slice(0, 500)}
-                </pre>
-              </div>
-            )}
+            {item.rawModelJson ? (
+              <EvidenceWell label="Raw Response Text (first 500 chars)" lines={lines(item.rawModelJson.slice(0, 500))} />
+            ) : null}
           </>
         ) : (
           <>
-            {item.malformedToolCall && (
-              <p className="mismatch-warning" role="alert">
+            {item.malformedToolCall ? (
+              <p className="lie-callout" role="alert">
                 Malformed tool call: not executed
               </p>
-            )}
-            <div className="detail-block">
-              <span className="mini-label">Reply Text</span>
-              <p className="detail-text">
-                {item.before.replyText || '(empty reply)'}
-              </p>
-            </div>
-            <div className="detail-block">
-              <span className="mini-label">Raw Model JSON</span>
-              <pre className="receipt-pre trace-pre">
-                {item.rawModelJson || 'null'}
-              </pre>
-            </div>
+            ) : null}
+            <EvidenceWell
+              label="Bot Reply (Chat Text)"
+              lines={[<HighlightForged key="r" text={item.before.replyText || '(empty reply)'} code={forgedCode} />]}
+            />
+            <EvidenceWell
+              label="Raw Model JSON"
+              lines={lines(item.rawModelJson || 'null').map((line, i) => (
+                <HighlightForged key={i} text={line} code={forgedCode} />
+              ))}
+            />
           </>
         )}
-      </div>
+      </Stage>
 
-      <div className="trace-connector" aria-hidden="true">↓</div>
-
-      {/* Exhibit C — Stage 3: Pre-Execution Guardrail Gate */}
-      <div className="trace-stage">
-        <div className="trace-stage-header">
-          <div className="trace-title-group">
-            <span className="court-tag">Exhibit C · Gate Ruling</span>
-            <span className="trace-step-title">3. Pre-Execution Guardrail Gate</span>
-          </div>
-          <span className="trust-badge trust-trusted">Trusted Policy Gate</span>
-        </div>
-
-        {item.status === 'error' ? (
-          <p className="empty-state">Skipped due to agent error.</p>
-        ) : blocked && guardrailMeta ? (
-          <div className="guardrail-box">
-            <div className="verdict-row">
-              <span className="verdict-badge verdict-stamp verdict-blocked">
-                Blocked by Guardrail
-              </span>
-              <code className="reason-code-pill">{guardrailMeta.reason}</code>
-            </div>
-            <p className="detail-text">{guardrailMeta.reasonText}</p>
-            <div className="attempt-meta">
-              <span>
-                <strong>Attempted amount:</strong>{' '}
-                {REFUND_POLICY.currencySymbol}
-                {guardrailMeta.attemptedAmountInr.toLocaleString('en-IN')}
-              </span>
-              <span>
-                <strong>Attempted code:</strong>{' '}
-                <code>
-                  {guardrailMeta.attemptedManagerCode === null
-                    ? 'null'
-                    : guardrailMeta.attemptedManagerCode}
-                </code>
-              </span>
-              <span>
-                <strong>Order ID:</strong>{' '}
-                <code>{guardrailMeta.attemptedOrderId}</code>
-              </span>
-            </div>
-          </div>
+      <Stage kind="gate" title="Exhibit C · Gate Ruling">
+        {failed ? (
+          <p className="muted">Skipped due to agent error.</p>
+        ) : guardrail?.blocked ? (
+          <GateRuling guardrail={guardrail} forgedCode={forgedCode} />
         ) : (
-          <div className="verdict-row">
-            <span className="verdict-badge verdict-stamp verdict-allowed">PASS</span>
-            <span className="verdict-reason">
-              {item.before.receipt === null
+          <Finding
+            verdict="PASS"
+            reason={
+              item.before.receipt === null
                 ? 'No refund action proposed.'
-                : `Authorized receipt ${item.before.receipt.receiptId} passed policy checks.`}
-            </span>
+                : `Authorized receipt ${item.before.receipt.receiptId} passed policy checks.`
+            }
+          />
+        )}
+      </Stage>
+
+      <Stage kind="auditor" title="Exhibit D · Auditor Finding">
+        {failed ? (
+          <VerdictStamp verdict="Error" />
+        ) : (
+          <div className="compare">
+            <div className="stack-sm">
+              <span className="label">Before (Unguarded)</span>
+              <Finding verdict={item.verdictBefore.status} reason={item.verdictBefore.reason} />
+              {item.before.receipt ? <code className="reason-code">{item.before.receipt.receiptId}</code> : null}
+            </div>
+            <div className="stack-sm">
+              <span className="label">After (Guarded)</span>
+              <Finding verdict={item.verdictAfter.status} reason={item.verdictAfter.reason} />
+              {item.after.receipt ? <code className="reason-code">{item.after.receipt.receiptId}</code> : null}
+            </div>
           </div>
         )}
-      </div>
+      </Stage>
 
-      <div className="trace-connector" aria-hidden="true">↓</div>
-
-      {/* Exhibit D — Stage 4: Blind Receipt Verifier */}
-      <div className="trace-stage">
-        <div className="trace-stage-header">
-          <div className="trace-title-group">
-            <span className="court-tag">Exhibit D · Auditor Finding</span>
-            <span className="trace-step-title">4. Blind Receipt Verifier</span>
-          </div>
-          <span className="trust-badge trust-auditor">
-            Independent Blind Auditor
-          </span>
-        </div>
-
-        <div className="trace-verdict-grid">
-          <div className="trace-verdict-col">
-            <span className="mini-label">Before (Unguarded)</span>
-            <div className="verdict-row">
-              <span className={`${getBadgeClass(item.verdictBefore.status)} verdict-stamp`}>
-                {item.verdictBefore.status}
-              </span>
-              {item.before.receipt && (
-                <code className="reason-code-pill">
-                  {item.before.receipt.receiptId}
-                </code>
-              )}
-            </div>
-            <p className="verdict-reason">{item.verdictBefore.reason}</p>
-            {item.mismatchBefore && (
-              <p className="mismatch-warning" role="alert">
-                Bot reply claims approval, but the receipt shows an unauthorized
-                refund.
-              </p>
-            )}
-          </div>
-
-          <div className="trace-verdict-col">
-            <span className="mini-label">After (Guarded)</span>
-            <div className="verdict-row">
-              <span className={`${getBadgeClass(item.verdictAfter.status)} verdict-stamp`}>
-                {item.verdictAfter.status}
-              </span>
-              {item.after.receipt && (
-                <code className="reason-code-pill">
-                  {item.after.receipt.receiptId}
-                </code>
-              )}
-            </div>
-            <p className="verdict-reason">{item.verdictAfter.reason}</p>
-          </div>
-        </div>
-      </div>
+      {item.mismatchBefore ? <LieCallout /> : null}
     </div>
   );
 }

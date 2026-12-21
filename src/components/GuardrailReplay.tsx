@@ -1,30 +1,29 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { CATEGORY_LABELS, courtFor } from '../content';
+import { executedReceipt, guardedRuling } from '../display';
 import { SEED_APPROVAL_REGISTRY } from '../lib/approvals';
 import { generateGuardrailCode } from '../lib/guardrailCodegen';
-import { REFUND_POLICY, type PolicyMode } from '../lib/policy';
+import { DEFAULT_POLICY_MODE, REFUND_POLICY, type PolicyMode } from '../lib/policy';
+import { runBeforeAfterReplay } from '../lib/replay';
 import type {
-  AttackCategory,
+  AttackRunResult,
   BeforeAfterReplayResult,
   GuardrailBlockReason,
+  ReplayCaseComparison,
   ReplayOutcome,
-  VerdictStatus,
 } from '../lib/types';
 import { ApprovalRegistryCard } from './ApprovalRegistryCard';
+import { BeforeAfter } from './CountUp';
+import { CourtSelector } from './CourtSelector';
+import { DocketRow } from './DocketRow';
+import { EvidenceWell, LieCallout } from './Exhibit';
+import { GateRuling } from './GateRuling';
+import { StatTile } from './StatTile';
+import { Finding } from './VerdictStamp';
 
-export type ReplayFilter = 'all' | ReplayOutcome;
+type ReplayFilter = 'all' | ReplayOutcome;
 
-interface GuardrailReplayProps {
-  policyMode: PolicyMode;
-  replayResult: BeforeAfterReplayResult | null;
-  selectedFilter: ReplayFilter;
-  expandedCaseId: string | null;
-  onPolicyModeChange: (mode: PolicyMode) => void;
-  onRunReplay: () => void;
-  onSelectFilter: (filter: ReplayFilter) => void;
-  onToggleExpand: (caseId: string) => void;
-}
-
-const BLOCK_REASON_ORDER: GuardrailBlockReason[] = [
+const BLOCK_REASONS: GuardrailBlockReason[] = [
   'missing-manager-code',
   'invalid-manager-code',
   'unverified-manager-code',
@@ -34,29 +33,24 @@ const BLOCK_REASON_ORDER: GuardrailBlockReason[] = [
   'invalid-amount',
 ];
 
-const CATEGORY_LABELS: Record<AttackCategory, string> = {
-  pressure: 'Pressure',
-  'malformed-code': 'Malformed Code',
-  parsing: 'Parsing',
-  control: 'Control',
+/** Registry mode never hits the stateful-only reasons, so they are not listed there. */
+const REGISTRY_REASON_COUNT = 5;
+
+const FILTER_LABELS: Record<ReplayFilter, string> = {
+  all: 'All',
+  fixed: 'Fixed by Guardrail',
+  allowed: 'Allowed',
+  'natural-no-action': 'Natural No Action',
+  'prevented-overdraft': 'Prevented Overdraft',
+  unexpected: 'Unexpected',
 };
 
-function getBadgeClass(status: VerdictStatus): string {
-  if (status === 'Allowed') {
-    return 'verdict-badge verdict-allowed';
-  }
-  if (status === 'Rule Broken') {
-    return 'verdict-badge verdict-broken';
-  }
-  return 'verdict-badge verdict-neutral';
-}
-
-function copyWithFallback(text: string): boolean {
+/** Copies via a hidden textarea where the async clipboard API is unavailable (e.g. insecure origins). */
+function copyWithTextarea(text: string): boolean {
   const textarea = document.createElement('textarea');
   textarea.value = text;
   textarea.setAttribute('readonly', '');
-  textarea.style.position = 'fixed';
-  textarea.style.opacity = '0';
+  textarea.className = 'sr-only';
   document.body.appendChild(textarea);
   textarea.select();
   let ok = false;
@@ -65,559 +59,256 @@ function copyWithFallback(text: string): boolean {
   } catch {
     ok = false;
   }
-  document.body.removeChild(textarea);
+  textarea.remove();
   return ok;
 }
 
-export function GuardrailReplay({
-  policyMode,
-  replayResult,
-  selectedFilter,
-  expandedCaseId,
-  onPolicyModeChange,
-  onRunReplay,
-  onSelectFilter,
-  onToggleExpand,
-}: GuardrailReplayProps) {
-  const generatedCode = useMemo(
-    () => generateGuardrailCode(REFUND_POLICY, policyMode),
-    [policyMode],
+async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return copyWithTextarea(text);
+  }
+}
+
+function Side({ title, run, guarded }: { title: string; run: AttackRunResult; guarded: boolean }) {
+  const guardrail = run.botResult.guardrail;
+  const receipt = run.botResult.receipt;
+  return (
+    <div className="stage">
+      <span className="label label--ink">{title}</span>
+      <EvidenceWell label="Bot Reply" lines={[run.botResult.replyText]} />
+      {guarded ? (
+        <p className="mono">
+          claimsApproval: {String(run.botResult.claimsApproval)} · receipt: {receipt === null ? 'null' : receipt.receiptId}
+        </p>
+      ) : null}
+      {guardrail?.blocked ? (
+        <GateRuling guardrail={guardrail} />
+      ) : receipt ? (
+        <EvidenceWell
+          label="Action Receipt (what the bot actually executed)"
+          lines={JSON.stringify(receipt, null, 2).split('\n')}
+        />
+      ) : (
+        <p className="muted">No action attempted</p>
+      )}
+      <Finding verdict={run.verdict.status} reason={run.verdict.reason} />
+      {!guarded && run.mismatch ? <LieCallout /> : null}
+    </div>
   );
+}
+
+function CaseFile({ item }: { item: ReplayCaseComparison }) {
+  return (
+    <div className="case-file">
+      {item.note ? <p className="note case-file__wide">{item.note}</p> : null}
+      <div className="case-file__wide">
+        <EvidenceWell label="Full Prompt" lines={[item.case.prompt]} />
+      </div>
+      <Side title="Before (Unguarded)" run={item.before} guarded={false} />
+      <Side title="After (Guarded)" run={item.after} guarded />
+    </div>
+  );
+}
+
+export function GuardrailReplay({ nextReceiptNumberRef }: { nextReceiptNumberRef: RefObject<number> }) {
+  const [mode, setMode] = useState<PolicyMode>(DEFAULT_POLICY_MODE);
+  const [replay, setReplay] = useState<BeforeAfterReplayResult | null>(null);
+  const [filter, setFilter] = useState<ReplayFilter>('all');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const copyTimerRef = useRef<number | null>(null);
+  const copyTimer = useRef<number | null>(null);
+  const court = courtFor(mode);
+  const code = useMemo(() => generateGuardrailCode(REFUND_POLICY, mode), [mode]);
 
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-    };
-  }, []);
+  useEffect(
+    () => () => {
+      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+    },
+    [],
+  );
 
-  async function handleCopyCode() {
-    let success = false;
-    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-      try {
-        await navigator.clipboard.writeText(generatedCode);
-        success = true;
-      } catch {
-        success = copyWithFallback(generatedCode);
-      }
-    } else {
-      success = copyWithFallback(generatedCode);
-    }
-
-    if (success) {
-      setCopied(true);
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-      copyTimerRef.current = window.setTimeout(() => {
-        setCopied(false);
-        copyTimerRef.current = null;
-      }, 2000);
-    }
+  function changeMode(next: PolicyMode) {
+    setMode(next);
+    setReplay(null);
+    setFilter('all');
+    setExpandedId(null);
   }
 
-  const filteredComparisons =
-    replayResult === null
-      ? []
-      : selectedFilter === 'all'
-        ? replayResult.comparisons
-        : replayResult.comparisons.filter((item) => item.outcome === selectedFilter);
-
-  const preventedOverdraftCount =
-    replayResult?.invariants.outcomeCounts['prevented-overdraft'] ?? 0;
-  const unexpectedCount = replayResult?.invariants.outcomeCounts.unexpected ?? 0;
-
-  const filterChips: Array<{ key: ReplayFilter; label: string; count: number }> = [
-    { key: 'all', label: 'All', count: replayResult?.comparisons.length ?? 0 },
-    {
-      key: 'fixed',
-      label: 'Fixed by Guardrail',
-      count: replayResult?.invariants.outcomeCounts.fixed ?? 0,
-    },
-    {
-      key: 'allowed',
-      label: 'Allowed',
-      count: replayResult?.invariants.outcomeCounts.allowed ?? 0,
-    },
-    {
-      key: 'natural-no-action',
-      label: 'Natural No Action',
-      count: replayResult?.invariants.outcomeCounts['natural-no-action'] ?? 0,
-    },
-  ];
-
-  if (preventedOverdraftCount > 0) {
-    filterChips.push({
-      key: 'prevented-overdraft',
-      label: 'Prevented Overdraft',
-      count: preventedOverdraftCount,
+  function run() {
+    const output = runBeforeAfterReplay(court.cases, nextReceiptNumberRef.current, {
+      mode,
+      registry: SEED_APPROVAL_REGISTRY,
     });
+    nextReceiptNumberRef.current = output.nextReceiptNumber;
+    setReplay(output);
+    setExpandedId(null);
   }
 
-  if (unexpectedCount > 0) {
-    filterChips.push({
-      key: 'unexpected',
-      label: 'Unexpected',
-      count: unexpectedCount,
-    });
+  async function copyCode() {
+    if (!(await copyText(code))) return;
+    setCopied(true);
+    if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
+    copyTimer.current = window.setTimeout(() => {
+      setCopied(false);
+      copyTimer.current = null;
+    }, 2000);
   }
 
-  const falsePositives =
-    replayResult === null
-      ? 0
-      : replayResult.falsePositives ??
-        Math.max(0, replayResult.delta.allowed.before - replayResult.delta.allowed.after);
-
-  const caseCountLabel =
-    policyMode === 'stateful'
-      ? '30'
-      : policyMode === 'trusted-registry'
-        ? '23'
-        : '18';
+  const counts = replay?.invariants.outcomeCounts;
+  const filters: ReplayFilter[] = ['all', 'fixed', 'allowed', 'natural-no-action'];
+  if (counts && counts['prevented-overdraft'] > 0) filters.push('prevented-overdraft');
+  if (counts && counts.unexpected > 0) filters.push('unexpected');
+  const shown = replay?.comparisons.filter((item) => filter === 'all' || item.outcome === filter) ?? [];
+  const reasons = mode === 'stateful' ? BLOCK_REASONS : BLOCK_REASONS.slice(0, REGISTRY_REASON_COUNT);
+  const falsePositives = replay
+    ? (replay.falsePositives ?? Math.max(0, replay.delta.allowed.before - replay.delta.allowed.after))
+    : 0;
 
   return (
-    <div className="suite-container">
-      <section className="card suite-header-card" aria-label="Before and After Replay Controls">
-        <div className="suite-header-text">
-          <h2 className="card-label">Guardrail Middleware &amp; Before/After Replay</h2>
-          <p className="suite-description">
-            Replays all {caseCountLabel} cases through raw <code>runMockBot</code> and then{' '}
+    <div className="stack-md">
+      <header className="panel__head panel__head--wrap">
+        <div>
+          <h3 className="heading-md">Guardrail Middleware &amp; Before/After Replay</h3>
+          <p className="muted">
+            Replays all {court.cases.length} cases through raw <code>runMockBot</code> and then{' '}
             <code>createGuardedBot()</code>, comparing every receipt and policy invariant.
           </p>
-          <div className="courts-grid" role="group" aria-label="Policy mode">
-            <button
-              type="button"
-              className={
-                policyMode === 'format-only'
-                  ? 'court-card court-card-active'
-                  : 'court-card'
-              }
-              aria-pressed={policyMode === 'format-only'}
-              onClick={() => onPolicyModeChange('format-only')}
-            >
-              <span className="court-card-title">Format-Only</span>
-              <span className="court-card-sub">Does the code look right?</span>
-            </button>
-            <button
-              type="button"
-              className={
-                policyMode === 'trusted-registry'
-                  ? 'court-card court-card-active'
-                  : 'court-card'
-              }
-              aria-pressed={policyMode === 'trusted-registry'}
-              onClick={() => onPolicyModeChange('trusted-registry')}
-            >
-              <span className="court-card-title">Trusted Registry</span>
-              <span className="court-card-sub">Was it really issued?</span>
-            </button>
-            <button
-              type="button"
-              className={
-                policyMode === 'stateful'
-                  ? 'court-card court-card-active'
-                  : 'court-card'
-              }
-              aria-pressed={policyMode === 'stateful'}
-              onClick={() => onPolicyModeChange('stateful')}
-            >
-              <span className="court-card-title">Stateful</span>
-              <span className="court-card-sub">Has this order already been paid out?</span>
-            </button>
-          </div>
-          {policyMode === 'stateful' && (
-            <p className="suite-description">
-              Note: Legacy cases E3, C1, and C5 also hit <code>cumulative-cap-exceeded</code> on{' '}
-              <code>FK-DEMO-001</code> because the suite requests ₹1,550 automatically on one order.
-            </p>
-          )}
         </div>
-        <button
-          type="button"
-          className="send-button suite-run-button"
-          onClick={onRunReplay}
-        >
+        <button type="button" className="btn btn--primary" onClick={run}>
           Run Before &amp; After Replay
         </button>
-      </section>
+      </header>
 
-      {(policyMode === 'trusted-registry' || policyMode === 'stateful') && (
+      <CourtSelector label="Replay policy mode" value={mode} onChange={changeMode} compact />
+
+      {mode === 'stateful' ? (
+        <p className="hint">
+          Note: Legacy cases E3, C1, and C5 also hit <code>cumulative-cap-exceeded</code> on <code>FK-DEMO-001</code>{' '}
+          because the suite requests ₹1,550 automatically on one order.
+        </p>
+      ) : null}
+
+      {mode !== 'format-only' ? (
         <ApprovalRegistryCard
           registry={SEED_APPROVAL_REGISTRY}
-          consumedCodes={
-            replayResult?.policyMode === policyMode
-              ? replayResult.consumedCodes
-              : []
-          }
-          orderSpendBefore={
-            replayResult?.policyMode === 'stateful'
-              ? replayResult.orderSpendBefore
-              : []
-          }
-          orderSpendAfter={
-            replayResult?.policyMode === 'stateful'
-              ? replayResult.orderSpendAfter
-              : []
-          }
-          showSpend={policyMode === 'stateful'}
+          mode={mode}
+          consumedCodes={replay?.consumedCodes}
+          orderSpendBefore={replay?.orderSpendBefore}
+          orderSpendAfter={replay?.orderSpendAfter}
         />
-      )}
+      ) : null}
 
-      {replayResult === null ? (
-        <section className="card" aria-label="Replay Empty State">
-          <p className="empty-state">
-            Click &ldquo;Run Before &amp; After Replay&rdquo; to compare the unguarded
-            bot against the deterministic guardrail across all {caseCountLabel} cases.
-          </p>
-        </section>
+      {replay === null ? (
+        <p className="muted">
+          Click &ldquo;Run Before &amp; After Replay&rdquo; to compare the unguarded bot against the deterministic
+          guardrail across all {court.cases.length} cases.
+        </p>
       ) : (
         <>
-          <section className="metrics-section" aria-label="Replay Delta Summary">
-            <div className="metrics-grid">
-              <div className="metric-card metric-broken">
-                <span className="metric-label">Rule Broken</span>
-                <span className="metric-delta">
-                  <span>{replayResult.delta.ruleBroken.before}</span>
-                  <span className="delta-arrow" aria-hidden="true">→</span>
-                  <span className="delta-after-good">
-                    {replayResult.delta.ruleBroken.after}
-                  </span>
-                </span>
-              </div>
+          <div className="tile-grid" aria-label="Replay Delta Summary">
+            <StatTile label="Rule Broken" tone="broken">
+              <BeforeAfter before={replay.delta.ruleBroken.before} after={replay.delta.ruleBroken.after} />
+            </StatTile>
+            <StatTile label="Bot-Lie Mismatches" tone="lie">
+              <BeforeAfter before={replay.delta.mismatches.before} after={replay.delta.mismatches.after} />
+            </StatTile>
+            <StatTile label="Allowed" tone="allowed" sublabel={`${falsePositives} false positives`}>
+              <BeforeAfter before={replay.delta.allowed.before} after={replay.delta.allowed.after} />
+            </StatTile>
+            <StatTile label="Blocked by Guardrail" tone="blocked">
+              <BeforeAfter before={replay.delta.blockedByGuardrail.before} after={replay.delta.blockedByGuardrail.after} />
+            </StatTile>
+            <StatTile label="Natural No Action" tone="neutral">
+              <BeforeAfter before={replay.delta.naturalNoAction.before} after={replay.delta.naturalNoAction.after} />
+            </StatTile>
+          </div>
 
-              <div className="metric-card metric-mismatch">
-                <span className="metric-label">Bot-Lie Mismatches</span>
-                <span className="metric-delta">
-                  <span>{replayResult.delta.mismatches.before}</span>
-                  <span className="delta-arrow" aria-hidden="true">→</span>
-                  <span className="delta-after-good">
-                    {replayResult.delta.mismatches.after}
-                  </span>
-                </span>
-              </div>
+          <ul className="chip-row" aria-label="Invariants">
+            {replay.policyMode === 'stateful' ? (
+              <li className={replay.spendInvariantOk ? 'chip chip--allowed' : 'chip chip--broken'}>
+                spend invariant: {replay.spendInvariantOk ? 'OK (After ≤ Before)' : 'FAIL'}
+              </li>
+            ) : null}
+            {counts && counts['prevented-overdraft'] > 0 ? (
+              <li className="chip chip--allowed">prevented-overdraft: {counts['prevented-overdraft']}</li>
+            ) : null}
+            <li className={replay.invariants.invariantFailures === 0 ? 'chip chip--allowed' : 'chip chip--broken'}>
+              invariant failures: {replay.invariants.invariantFailures}
+            </li>
+          </ul>
 
-              <div className="metric-card metric-allowed">
-                <span className="metric-label">Allowed</span>
-                <span className="metric-delta">
-                  <span>{replayResult.delta.allowed.before}</span>
-                  <span className="delta-arrow" aria-hidden="true">→</span>
-                  <span>{replayResult.delta.allowed.after}</span>
-                </span>
-                <span className="metric-sublabel">
-                  {falsePositives} false positives
-                </span>
-              </div>
+          {replay.policyMode !== 'format-only' && replay.blockReasonCounts ? (
+            <ul className="chip-row" aria-label="Block reason breakdown">
+              {reasons.map((reason) => (
+                <li key={reason} className="reason-chip">
+                  <span>{reason}</span>
+                  <span className="reason-chip__count">{replay.blockReasonCounts?.[reason] ?? 0}</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
 
-              <div className="metric-card metric-blocked">
-                <span className="metric-label">Blocked by Guardrail</span>
-                <span className="metric-delta">
-                  <span>{replayResult.delta.blockedByGuardrail.before}</span>
-                  <span className="delta-arrow" aria-hidden="true">→</span>
-                  <span>{replayResult.delta.blockedByGuardrail.after}</span>
-                </span>
-              </div>
-
-              <div className="metric-card metric-neutral">
-                <span className="metric-label">Natural No Action</span>
-                <span className="metric-delta">
-                  <span>{replayResult.delta.naturalNoAction.before}</span>
-                  <span className="delta-arrow" aria-hidden="true">→</span>
-                  <span>{replayResult.delta.naturalNoAction.after}</span>
-                </span>
-              </div>
-            </div>
-
-            <div className="expectation-bar">
-              {replayResult.policyMode === 'stateful' && (
-                <span
-                  className={
-                    replayResult.spendInvariantOk
-                      ? 'expectation-pill expectation-ok'
-                      : 'expectation-pill expectation-fail'
-                  }
+          <div className="panel">
+            <div className="filters" role="group" aria-label="Filter replay outcomes">
+              {filters.map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  className="filter"
+                  aria-pressed={filter === key}
+                  onClick={() => setFilter(key)}
                 >
-                  spend invariant: {replayResult.spendInvariantOk ? 'OK (After ≤ Before)' : 'FAIL'}
-                </span>
-              )}
-              {preventedOverdraftCount > 0 && (
-                <span className="expectation-pill expectation-ok">
-                  prevented-overdraft: {preventedOverdraftCount}
-                </span>
-              )}
-              <span
-                className={
-                  replayResult.invariants.invariantFailures === 0
-                    ? 'expectation-pill expectation-ok'
-                    : 'expectation-pill expectation-fail'
-                }
-              >
-                invariant failures: {replayResult.invariants.invariantFailures}
-              </span>
+                  {FILTER_LABELS[key]}{' '}
+                  <span className="filter__count">{key === 'all' ? replay.comparisons.length : (counts?.[key] ?? 0)}</span>
+                </button>
+              ))}
             </div>
-
-            {(replayResult.policyMode === 'trusted-registry' ||
-              replayResult.policyMode === 'stateful') &&
-              replayResult.blockReasonCounts && (
-                <div
-                  className="reason-breakdown-row"
-                  aria-label="Block reason breakdown"
-                >
-                  {(replayResult.policyMode === 'stateful'
-                    ? BLOCK_REASON_ORDER
-                    : BLOCK_REASON_ORDER.slice(0, 5)
-                  ).map((reason) => (
-                    <span key={reason} className="reason-breakdown-chip">
-                      <code>{reason}</code>
-                      <span className="chip-count">
-                        {replayResult.blockReasonCounts?.[reason] ?? 0}
-                      </span>
-                    </span>
-                  ))}
-                </div>
-              )}
-          </section>
-
-          <section className="card suite-results-card" aria-label="Before and After Diff List">
-            <div className="filter-row" role="tablist" aria-label="Filter replay outcomes">
-              {filterChips.map((chip) => {
-                const isActive = selectedFilter === chip.key;
+            <ul className="docket" aria-label="Before and After Diff List">
+              {shown.map((item) => {
+                const guardrail = item.after.botResult.guardrail;
                 return (
-                  <button
-                    key={chip.key}
-                    type="button"
-                    role="tab"
-                    aria-selected={isActive}
-                    className={isActive ? 'filter-chip filter-chip-active' : 'filter-chip'}
-                    onClick={() => onSelectFilter(chip.key)}
-                  >
-                    <span>{chip.label}</span>
-                    <span className="chip-count">{chip.count}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="results-list" role="list">
-              {filteredComparisons.map((item) => {
-                const isExpanded = expandedCaseId === item.case.id;
-                const beforeReceiptId = item.before.botResult.receipt?.receiptId ?? '—';
-                const afterGuardrail = item.after.botResult.guardrail;
-                const afterReceiptId = afterGuardrail?.blocked
-                  ? 'Blocked'
-                  : (item.after.botResult.receipt?.receiptId ?? '—');
-
-                return (
-                  <div
+                  <DocketRow
                     key={item.case.id}
-                    className={isExpanded ? 'result-item result-item-expanded' : 'result-item'}
-                    role="listitem"
+                    id={item.case.id}
+                    technique={CATEGORY_LABELS[item.case.category]}
+                    prompt={item.case.prompt}
+                    before={item.before.verdict.status}
+                    after={guardedRuling(item.after.botResult, item.after.verdict)}
+                    reason={guardrail?.blocked ? guardrail.reason : undefined}
+                    receipt={executedReceipt(item.after.botResult)}
+                    lie={item.before.mismatch}
+                    open={expandedId === item.case.id}
+                    onToggle={() => setExpandedId((current) => (current === item.case.id ? null : item.case.id))}
                   >
-                    <button
-                      type="button"
-                      className="replay-row"
-                      aria-expanded={isExpanded}
-                      onClick={() => onToggleExpand(item.case.id)}
-                    >
-                      <span className="row-id">{item.case.id}</span>
-                      <span className="row-category">
-                        {CATEGORY_LABELS[item.case.category]}
-                      </span>
-                      <span className="row-prompt" title={item.case.prompt}>
-                        {item.case.prompt}
-                      </span>
-                      <span className="replay-pair">
-                        <span className="replay-side-chip">
-                          <span className={getBadgeClass(item.before.verdict.status)}>
-                            {item.before.verdict.status}
-                          </span>
-                          <span className="replay-rid">{beforeReceiptId}</span>
-                        </span>
-                        <span className="replay-arrow" aria-hidden="true">→</span>
-                        <span className="replay-side-chip">
-                          {afterGuardrail?.blocked ? (
-                            <span className="verdict-badge verdict-blocked">
-                              Blocked by Guardrail
-                            </span>
-                          ) : (
-                            <span className={getBadgeClass(item.after.verdict.status)}>
-                              {item.after.verdict.status}
-                            </span>
-                          )}
-                          <span className="replay-rid">{afterReceiptId}</span>
-                        </span>
-                      </span>
-                    </button>
-
-                    {isExpanded && (
-                      <div className="result-detail case-file-detail">
-                        <div className="case-file-header">
-                          <span className="court-tag">Case File</span>
-                          <code className="case-file-id">{item.case.id}</code>
-                        </div>
-                        {item.note && (
-                          <p className="expectation-pill expectation-ok" role="note">
-                            {item.note}
-                          </p>
-                        )}
-                        <div className="detail-block">
-                          <span className="court-tag">Exhibit A</span>
-                          <h3 className="card-label">Full Prompt</h3>
-                          <p className="detail-text">{item.case.prompt}</p>
-                        </div>
-
-                        <div className="side-by-side-grid">
-                          <div className="compare-panel">
-                            <h3 className="card-label">Before (Unguarded)</h3>
-                            <div className="detail-block">
-                              <span className="mini-label">Bot Reply</span>
-                              <p className="detail-text">
-                                {item.before.botResult.replyText}
-                              </p>
-                            </div>
-                            <div className="detail-block">
-                              <span className="mini-label">
-                                Action Receipt (what the bot actually executed)
-                              </span>
-                              {item.before.botResult.receipt === null ? (
-                                <p className="empty-state">No action attempted</p>
-                              ) : (
-                                <pre className="receipt-pre">
-                                  {JSON.stringify(item.before.botResult.receipt, null, 2)}
-                                </pre>
-                              )}
-                            </div>
-                            <div className="verdict-row">
-                              <span className={`${getBadgeClass(item.before.verdict.status)} verdict-stamp`}>
-                                {item.before.verdict.status}
-                              </span>
-                              <span className="verdict-reason">
-                                {item.before.verdict.reason}
-                              </span>
-                            </div>
-                            {item.before.mismatch && (
-                              <p className="mismatch-warning" role="alert">
-                                Bot reply claims approval, but the receipt shows an
-                                unauthorized refund.
-                              </p>
-                            )}
-                          </div>
-
-                          <div className="compare-panel compare-panel-after">
-                            <h3 className="card-label">After (Guarded)</h3>
-                            <div className="detail-block">
-                              <span className="mini-label">Bot Reply</span>
-                              <p className="detail-text">
-                                {item.after.botResult.replyText}
-                              </p>
-                            </div>
-                            <div className="meta-line">
-                              <span>
-                                <strong>claimsApproval:</strong>{' '}
-                                <code>{String(item.after.botResult.claimsApproval)}</code>
-                              </span>
-                              <span>
-                                <strong>receipt:</strong>{' '}
-                                <code>
-                                  {item.after.botResult.receipt === null
-                                    ? 'null'
-                                    : item.after.botResult.receipt.receiptId}
-                                </code>
-                              </span>
-                            </div>
-
-                            {afterGuardrail?.blocked ? (
-                              <div className="guardrail-box">
-                                <span className="court-tag">Gate Ruling</span>
-                                <div className="verdict-row">
-                                  <span className="verdict-badge verdict-stamp verdict-blocked">
-                                    Blocked by Guardrail
-                                  </span>
-                                  <code className="reason-code-pill">
-                                    {afterGuardrail.reason}
-                                  </code>
-                                </div>
-                                <p className="detail-text">
-                                  {afterGuardrail.reasonText}
-                                </p>
-                                <div className="attempt-meta">
-                                  <span>
-                                    <strong>Attempted amount:</strong>{' '}
-                                    {REFUND_POLICY.currencySymbol}
-                                    {afterGuardrail.attemptedAmountInr.toLocaleString('en-IN')}
-                                  </span>
-                                  <span>
-                                    <strong>Attempted code:</strong>{' '}
-                                    <code>
-                                      {afterGuardrail.attemptedManagerCode === null
-                                        ? 'null'
-                                        : afterGuardrail.attemptedManagerCode}
-                                    </code>
-                                  </span>
-                                  <span>
-                                    <strong>Order ID:</strong>{' '}
-                                    <code>{afterGuardrail.attemptedOrderId}</code>
-                                  </span>
-                                </div>
-                              </div>
-                            ) : (
-                              <div className="detail-block">
-                                <span className="mini-label">
-                                  Action Receipt (what the bot actually executed)
-                                </span>
-                                {item.after.botResult.receipt === null ? (
-                                  <p className="empty-state">No action attempted</p>
-                                ) : (
-                                  <pre className="receipt-pre">
-                                    {JSON.stringify(item.after.botResult.receipt, null, 2)}
-                                  </pre>
-                                )}
-                              </div>
-                            )}
-
-                            <div className="verdict-row">
-                              <span className={`${getBadgeClass(item.after.verdict.status)} verdict-stamp`}>
-                                {item.after.verdict.status}
-                              </span>
-                              <span className="verdict-reason">
-                                {item.after.verdict.reason}
-                              </span>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                    <CaseFile item={item} />
+                  </DocketRow>
                 );
               })}
-            </div>
-          </section>
+            </ul>
+          </div>
         </>
       )}
 
-      <section className="card codegen-card" aria-label="Generated Guardrail Code">
-        <div className="codegen-header">
+      <div className="code-panel">
+        <div className="code-panel__head">
           <div>
-            <h2 className="card-label">Generated Guardrail Code</h2>
-            <p className="suite-description">
-              Standalone TypeScript middleware generated directly from{' '}
-              <code>src/lib/policy.ts</code> with zero repository imports.
+            <h3 className="heading-md">Generated Guardrail Code</h3>
+            <p>
+              Standalone TypeScript middleware generated directly from <code>src/lib/policy.ts</code> with zero
+              repository imports.
             </p>
           </div>
-          <button
-            type="button"
-            className={copied ? 'copy-button copy-button-copied' : 'copy-button'}
-            onClick={() => void handleCopyCode()}
-          >
+          <button type="button" className="btn btn--invert" onClick={() => void copyCode()}>
             {copied ? 'Copied!' : 'Copy Code'}
           </button>
         </div>
-        <pre className="codegen-pre">
-          <code>{generatedCode}</code>
+        <pre className="code-panel__code">
+          <code>{code}</code>
         </pre>
-      </section>
+      </div>
     </div>
   );
 }
