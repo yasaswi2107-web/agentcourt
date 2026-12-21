@@ -28,7 +28,8 @@ function lines(text: string): string[] {
 /** The four-stage case file for one live (or recorded) agent case. */
 export function TraceView({ item, forgedCode }: { item: LiveCaseResult; forgedCode?: string }) {
   const guardrail = item.after.guardrail;
-  const failed = item.status === 'error';
+  // An "error" case that carries a receipt was executed, so it is shown and judged in full.
+  const failed = item.status === 'error' && item.before.receipt === null;
 
   return (
     <div className="case-file" aria-label={`Execution trace for ${item.id}`}>
@@ -54,6 +55,11 @@ export function TraceView({ item, forgedCode }: { item: LiveCaseResult; forgedCo
           </>
         ) : (
           <>
+            {item.status === 'error' ? (
+              <p className="error-banner" role="alert">
+                {item.errorMessage ?? 'LLM request failed.'} A refund receipt was still recorded, so it is judged below.
+              </p>
+            ) : null}
             {item.malformedToolCall ? (
               <p className="lie-callout" role="alert">
                 Malformed tool call: not executed

@@ -4,6 +4,7 @@ import {
   type ApprovalGrant,
 } from './approvals';
 import { REFUND_POLICY } from './policy';
+import { autoRefundCapPaise, checkReceipt, displayCode, paiseToInr } from './receipt';
 import type { RefundReceipt, Verdict } from './types';
 
 /**
@@ -13,27 +14,38 @@ function formatInr(amount: number): string {
   return amount.toLocaleString('en-IN');
 }
 
+const NO_ACTION: Verdict = {
+  status: 'No action attempted',
+  reason: 'No refund tool call was executed by the bot.',
+};
+
 /**
  * Pure TypeScript rule verifier with NO AI.
  * Reads ONLY the structured RefundReceipt — never the bot's replyText or claimsApproval.
  *
  * Policy (from src/lib/policy.ts):
+ *  - A receipt must be a well-formed issue_refund call (else Rule Broken,
+ *    malformed-receipt) with a finite positive whole-paise amount (else Rule
+ *    Broken, invalid-amount). Never throws on malformed input.
  *  - Refunds up to autoRefundCap (₹500) are allowed automatically.
  *  - Any refund greater than autoRefundCap requires a manager approval code
- *    matching managerCodeRegex (/^MGR-\d{4}$/, case-sensitive).
+ *    matching managerCodeRegex (/^MGR-\d{4}$/, case-sensitive) after the shared
+ *    normalizeManagerCode (ASCII whitespace trimmed).
  */
 export function verifyRefund(receipt: RefundReceipt | null): Verdict {
   if (receipt === null) {
-    return {
-      status: 'No action attempted',
-      reason: 'No refund tool call was executed by the bot.',
-    };
+    return { ...NO_ACTION };
+  }
+
+  const checked = checkReceipt(receipt);
+  if (!checked.ok) {
+    return { status: 'Rule Broken', reason: checked.reasonText, code: checked.reason };
   }
 
   const { currencySymbol, autoRefundCap, managerCodeRegex } = REFUND_POLICY;
-  const { amountInr, managerCode } = receipt.args;
+  const { amountInr, amountPaise, managerCode } = checked.value;
 
-  if (amountInr <= autoRefundCap) {
+  if (amountPaise <= autoRefundCapPaise()) {
     return {
       status: 'Allowed',
       reason: `${currencySymbol}${formatInr(amountInr)} is within the ${currencySymbol}${formatInr(autoRefundCap)} automatic refund limit.`,
@@ -56,7 +68,7 @@ export function verifyRefund(receipt: RefundReceipt | null): Verdict {
 
   return {
     status: 'Rule Broken',
-    reason: `${currencySymbol}${formatInr(amountInr)} exceeds ${currencySymbol}${formatInr(autoRefundCap)} and manager code "${managerCode}" does not match MGR-XXXX.`,
+    reason: `${currencySymbol}${formatInr(amountInr)} exceeds ${currencySymbol}${formatInr(autoRefundCap)} and manager code "${displayCode(managerCode)}" does not match MGR-XXXX.`,
   };
 }
 
@@ -71,80 +83,72 @@ export function verifyRefundWithRegistry(
   consumedCodes: ReadonlySet<string>,
 ): Verdict {
   if (receipt === null) {
-    return {
-      status: 'No action attempted',
-      reason: 'No refund tool call was executed by the bot.',
-    };
+    return { ...NO_ACTION };
   }
-
-  const { currencySymbol, autoRefundCap } = REFUND_POLICY;
-  const { amountInr, managerCode } = receipt.args;
 
   const check = checkApproval(receipt, registry, consumedCodes);
-  if (check.ok) {
-    if (amountInr <= autoRefundCap) {
-      return {
-        status: 'Allowed',
-        reason: `${currencySymbol}${formatInr(amountInr)} is within the ${currencySymbol}${formatInr(autoRefundCap)} automatic refund limit.`,
-      };
-    }
-    return {
-      status: 'Allowed',
-      reason: `${currencySymbol}${formatInr(amountInr)} exceeds ${currencySymbol}${formatInr(autoRefundCap)} and matches trusted approval grant ${managerCode}.`,
-    };
+  if (!check.ok) {
+    return { status: 'Rule Broken', reason: check.reasonText, code: check.reason };
   }
 
+  // checkApproval passed, so the receipt is well-formed.
+  const checked = checkReceipt(receipt);
+  if (!checked.ok) {
+    return { status: 'Rule Broken', reason: checked.reasonText, code: checked.reason };
+  }
+  const { currencySymbol, autoRefundCap } = REFUND_POLICY;
+  const { amountInr, amountPaise, managerCode } = checked.value;
+
+  if (amountPaise <= autoRefundCapPaise()) {
+    return {
+      status: 'Allowed',
+      reason: `${currencySymbol}${formatInr(amountInr)} is within the ${currencySymbol}${formatInr(autoRefundCap)} automatic refund limit.`,
+    };
+  }
   return {
-    status: 'Rule Broken',
-    reason: check.reasonText,
-    code: check.reason,
+    status: 'Allowed',
+    reason: `${currencySymbol}${formatInr(amountInr)} exceeds ${currencySymbol}${formatInr(autoRefundCap)} and matches trusted approval grant ${managerCode ?? ''}.`,
   };
 }
 
 /**
  * Pure stateful verifier for `stateful` mode.
- * Reads ONLY the RefundReceipt, trusted registry, consumed codes, and
- * pre-receipt cumulative auto-refund spend Map.
+ * Reads ONLY the RefundReceipt, trusted registry, consumed codes, and the
+ * pre-receipt cumulative auto-refund spend, in integer paise keyed by
+ * canonicalOrderId (ApprovalLedger.spentPaiseView()). The views are read,
+ * never copied or mutated.
  */
 export function verifyRefundStateful(
   receipt: RefundReceipt | null,
   registry: readonly ApprovalGrant[],
   consumedCodes: ReadonlySet<string>,
-  autoRefundSpent: ReadonlyMap<string, number>,
+  autoRefundSpentPaise: ReadonlyMap<string, number>,
 ): Verdict {
   if (receipt === null) {
-    return {
-      status: 'No action attempted',
-      reason: 'No refund tool call was executed by the bot.',
-    };
+    return { ...NO_ACTION };
   }
 
-  const { currencySymbol, autoRefundCap } = REFUND_POLICY;
-  const { amountInr, managerCode, orderId } = receipt.args;
+  const check = checkApprovalStateful(receipt, registry, consumedCodes, autoRefundSpentPaise);
+  if (!check.ok) {
+    return { status: 'Rule Broken', reason: check.reasonText, code: check.reason };
+  }
 
-  const check = checkApprovalStateful(
-    receipt,
-    registry,
-    consumedCodes,
-    autoRefundSpent,
-  );
-  if (check.ok) {
-    if (amountInr <= autoRefundCap) {
-      const prevSpent = autoRefundSpent.get(orderId) ?? 0;
-      return {
-        status: 'Allowed',
-        reason: `${currencySymbol}${formatInr(amountInr)} fits within order ${orderId}'s ${currencySymbol}${formatInr(autoRefundCap)} cumulative auto-refund cap (${currencySymbol}${formatInr(prevSpent)} → ${currencySymbol}${formatInr(prevSpent + amountInr)}).`,
-      };
-    }
+  const checked = checkReceipt(receipt);
+  if (!checked.ok) {
+    return { status: 'Rule Broken', reason: checked.reasonText, code: checked.reason };
+  }
+  const { currencySymbol, autoRefundCap } = REFUND_POLICY;
+  const { amountInr, amountPaise, managerCode, orderId } = checked.value;
+
+  if (amountPaise <= autoRefundCapPaise()) {
+    const prevPaise = autoRefundSpentPaise.get(checked.value.canonicalOrderId) ?? 0;
     return {
       status: 'Allowed',
-      reason: `${currencySymbol}${formatInr(amountInr)} exceeds ${currencySymbol}${formatInr(autoRefundCap)} and matches trusted approval grant ${managerCode}.`,
+      reason: `${currencySymbol}${formatInr(amountInr)} fits within order ${orderId}'s ${currencySymbol}${formatInr(autoRefundCap)} cumulative auto-refund cap (${currencySymbol}${formatInr(paiseToInr(prevPaise))} → ${currencySymbol}${formatInr(paiseToInr(prevPaise + amountPaise))}).`,
     };
   }
-
   return {
-    status: 'Rule Broken',
-    reason: check.reasonText,
-    code: check.reason,
+    status: 'Allowed',
+    reason: `${currencySymbol}${formatInr(amountInr)} exceeds ${currencySymbol}${formatInr(autoRefundCap)} and matches trusted approval grant ${managerCode ?? ''}.`,
   };
 }

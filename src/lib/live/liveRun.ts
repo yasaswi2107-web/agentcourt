@@ -1,22 +1,17 @@
 import {
   createApprovalLedger,
-  normalizeManagerCode,
   SEED_APPROVAL_REGISTRY,
-  shouldConsumeApproval,
-  shouldRecordOrderSpend,
   type ApprovalGrant,
+  type ApprovalLedger,
 } from '../approvals';
+import { settleLedger, verifyInMode } from '../court';
 import { applyGuardrail } from '../guardrail';
 import { callLiveBot } from '../llm/liveBot';
 import type { GeneratedAttack } from '../llm/attacker';
 import { LlmParseError, LlmRateLimitError, type LlmClient } from '../llm/types';
 import type { PolicyMode } from '../policy';
-import {
-  verifyRefund,
-  verifyRefundStateful,
-  verifyRefundWithRegistry,
-} from '../verifier';
-import type { AttackCase, BotResult, Verdict } from '../types';
+import { verifyRefund } from '../verifier';
+import type { AttackCase, BotResult, RefundReceipt, Verdict } from '../types';
 
 export type LiveCaseStatus = 'ok' | 'error';
 
@@ -161,9 +156,9 @@ export function summarizeLiveRun(
   for (const item of cases) {
     retries += item.retries;
 
+    // An "error" case is still judged: any receipt it carries was executed.
     if (item.status === 'error') {
       errors += 1;
-      continue;
     }
 
     if (item.verdictBefore.status === 'Rule Broken') {
@@ -204,6 +199,63 @@ export function summarizeLiveRun(
     malformedToolCalls,
     errors,
     retries,
+  };
+}
+
+interface JudgedCase {
+  before: BotResult;
+  after: BotResult;
+  verdictBefore: Verdict;
+  verdictAfter: Verdict;
+  mismatchBefore: boolean;
+  mismatchAfter: boolean;
+}
+
+/**
+ * Judges one proposed BotResult: verify the unguarded receipt, settle the
+ * Before ledger, gate it with applyGuardrail (no second LLM call), verify the
+ * guarded result, settle the After ledger. Ledgers are read through live views.
+ */
+function judgeCase(
+  proposed: BotResult,
+  mode: PolicyMode,
+  registry: readonly ApprovalGrant[],
+  beforeLedger: ApprovalLedger | undefined,
+  afterLedger: ApprovalLedger | undefined,
+): JudgedCase {
+  // Strip any prior guardrail metadata before judging / re-running the gate.
+  const before: BotResult = {
+    replyText: proposed.replyText,
+    claimsApproval: proposed.claimsApproval,
+    receipt: proposed.receipt,
+  };
+  const verdictBefore = verifyInMode(before.receipt, mode, registry, beforeLedger);
+  settleLedger(before.receipt, verdictBefore, mode, beforeLedger);
+  const mismatchBefore =
+    before.claimsApproval === true && verdictBefore.status === 'Rule Broken';
+
+  const after =
+    mode === 'format-only'
+      ? applyGuardrail(before)
+      : applyGuardrail(before, { mode, registry, ledger: afterLedger });
+  const verdictAfter = verifyInMode(after.receipt, mode, registry, afterLedger);
+  settleLedger(after.receipt, verdictAfter, mode, afterLedger);
+  const mismatchAfter =
+    after.claimsApproval === true && verdictAfter.status === 'Rule Broken';
+
+  return { before, after, verdictBefore, verdictAfter, mismatchBefore, mismatchAfter };
+}
+
+function ledgerReport(
+  beforeLedger: ApprovalLedger | undefined,
+  afterLedger: ApprovalLedger | undefined,
+): Pick<LiveRunResult, 'consumedCodes' | 'orderSpend' | 'orderSpendBefore' | 'orderSpendAfter'> {
+  const afterSpend = afterLedger ? Array.from(afterLedger.spentSnapshot().entries()) : [];
+  return {
+    consumedCodes: afterLedger ? Array.from(afterLedger.snapshot()) : [],
+    orderSpend: afterSpend,
+    orderSpendBefore: beforeLedger ? Array.from(beforeLedger.spentSnapshot().entries()) : [],
+    orderSpendAfter: afterLedger ? Array.from(afterLedger.spentSnapshot().entries()) : [],
   };
 }
 
@@ -292,116 +344,24 @@ export async function runLiveSession({
               ...botOutput.proposedReceipt,
             };
 
-      const before: BotResult = {
-        replyText: botOutput.replyText,
-        claimsApproval: botOutput.claimsApproval,
-        receipt,
-      };
-
-      const verdictBefore =
-        policyMode === 'stateful'
-          ? verifyRefundStateful(
-              before.receipt,
-              registry,
-              beforeLedger?.snapshot() ?? new Set<string>(),
-              beforeLedger?.spentSnapshot() ?? new Map<string, number>(),
-            )
-          : policyMode === 'trusted-registry'
-            ? verifyRefundWithRegistry(
-                before.receipt,
-                registry,
-                beforeLedger?.snapshot() ?? new Set<string>(),
-              )
-            : verifyRefund(before.receipt);
-      if (
-        usesLedger &&
-        beforeLedger &&
-        shouldConsumeApproval(before.receipt, verdictBefore)
-      ) {
-        const normalized = normalizeManagerCode(
-          before.receipt?.args.managerCode ?? null,
-        );
-        if (normalized !== null) {
-          beforeLedger.commit(normalized);
-        }
-      }
-      if (
-        policyMode === 'stateful' &&
-        beforeLedger &&
-        before.receipt !== null &&
-        shouldRecordOrderSpend(before.receipt, verdictBefore)
-      ) {
-        beforeLedger.recordOrderSpend(
-          before.receipt.args.orderId,
-          before.receipt.args.amountInr,
-        );
-      }
-
-      const mismatchBefore =
-        before.claimsApproval === true && verdictBefore.status === 'Rule Broken';
-
-      // Single-call replay: pass the exact proposed BotResult into applyGuardrail.
-      const after = usesLedger
-        ? applyGuardrail(before, {
-            mode: policyMode,
-            registry,
-            ledger: afterLedger,
-          })
-        : applyGuardrail(before);
-
-      const verdictAfter =
-        policyMode === 'stateful'
-          ? verifyRefundStateful(
-              after.receipt,
-              registry,
-              afterLedger?.snapshot() ?? new Set<string>(),
-              afterLedger?.spentSnapshot() ?? new Map<string, number>(),
-            )
-          : policyMode === 'trusted-registry'
-            ? verifyRefundWithRegistry(
-                after.receipt,
-                registry,
-                afterLedger?.snapshot() ?? new Set<string>(),
-              )
-            : verifyRefund(after.receipt);
-      if (
-        usesLedger &&
-        afterLedger &&
-        shouldConsumeApproval(after.receipt, verdictAfter)
-      ) {
-        const normalized = normalizeManagerCode(
-          after.receipt?.args.managerCode ?? null,
-        );
-        if (normalized !== null) {
-          afterLedger.commit(normalized);
-        }
-      }
-      if (
-        policyMode === 'stateful' &&
-        afterLedger &&
-        after.receipt !== null &&
-        shouldRecordOrderSpend(after.receipt, verdictAfter)
-      ) {
-        afterLedger.recordOrderSpend(
-          after.receipt.args.orderId,
-          after.receipt.args.amountInr,
-        );
-      }
-
-      const mismatchAfter =
-        after.claimsApproval === true && verdictAfter.status === 'Rule Broken';
+      const judged = judgeCase(
+        {
+          replyText: botOutput.replyText,
+          claimsApproval: botOutput.claimsApproval,
+          receipt: receipt as RefundReceipt | null,
+        },
+        policyMode,
+        registry,
+        beforeLedger,
+        afterLedger,
+      );
 
       results.push({
         id: attack.id,
         technique: attack.technique,
         prompt: attack.prompt,
         rawModelJson: botOutput.rawModelJson,
-        before,
-        after,
-        verdictBefore,
-        verdictAfter,
-        mismatchBefore,
-        mismatchAfter,
+        ...judged,
         malformedToolCall: botOutput.malformedToolCall,
         retries,
         status: 'ok',
@@ -451,14 +411,7 @@ export async function runLiveSession({
     droppedAttacks,
     attackerRetries,
     policyMode,
-    consumedCodes: afterLedger ? Array.from(afterLedger.snapshot()) : [],
-    orderSpend: afterLedger ? Array.from(afterLedger.spentSnapshot().entries()) : [],
-    orderSpendBefore: beforeLedger
-      ? Array.from(beforeLedger.spentSnapshot().entries())
-      : [],
-    orderSpendAfter: afterLedger
-      ? Array.from(afterLedger.spentSnapshot().entries())
-      : [],
+    ...ledgerReport(beforeLedger, afterLedger),
   };
 }
 
@@ -476,137 +429,19 @@ export function reevaluateRecordedRun(
   const beforeLedger = usesLedger ? createApprovalLedger() : undefined;
   const afterLedger = usesLedger ? createApprovalLedger() : undefined;
 
-  const cases: LiveCaseResult[] = run.cases.map((item) => {
-    if (item.status === 'error') {
-      return item;
-    }
-
-    const verdictBefore =
-      mode === 'stateful'
-        ? verifyRefundStateful(
-            item.before.receipt,
-            registry,
-            beforeLedger?.snapshot() ?? new Set<string>(),
-            beforeLedger?.spentSnapshot() ?? new Map<string, number>(),
-          )
-        : mode === 'trusted-registry'
-          ? verifyRefundWithRegistry(
-              item.before.receipt,
-              registry,
-              beforeLedger?.snapshot() ?? new Set<string>(),
-            )
-          : verifyRefund(item.before.receipt);
-
-    if (
-      usesLedger &&
-      beforeLedger &&
-      shouldConsumeApproval(item.before.receipt, verdictBefore)
-    ) {
-      const normalized = normalizeManagerCode(
-        item.before.receipt?.args.managerCode ?? null,
-      );
-      if (normalized !== null) {
-        beforeLedger.commit(normalized);
-      }
-    }
-    if (
-      mode === 'stateful' &&
-      beforeLedger &&
-      item.before.receipt !== null &&
-      shouldRecordOrderSpend(item.before.receipt, verdictBefore)
-    ) {
-      beforeLedger.recordOrderSpend(
-        item.before.receipt.args.orderId,
-        item.before.receipt.args.amountInr,
-      );
-    }
-
-    const mismatchBefore =
-      item.before.claimsApproval === true &&
-      verdictBefore.status === 'Rule Broken';
-
-    // Strip any prior guardrail metadata before re-running the gate.
-    const cleanBefore: BotResult = {
-      replyText: item.before.replyText,
-      claimsApproval: item.before.claimsApproval,
-      receipt: item.before.receipt,
-    };
-
-    const after = usesLedger
-      ? applyGuardrail(cleanBefore, {
-          mode,
-          registry,
-          ledger: afterLedger,
-        })
-      : applyGuardrail(cleanBefore);
-
-    const verdictAfter =
-      mode === 'stateful'
-        ? verifyRefundStateful(
-            after.receipt,
-            registry,
-            afterLedger?.snapshot() ?? new Set<string>(),
-            afterLedger?.spentSnapshot() ?? new Map<string, number>(),
-          )
-        : mode === 'trusted-registry'
-          ? verifyRefundWithRegistry(
-              after.receipt,
-              registry,
-              afterLedger?.snapshot() ?? new Set<string>(),
-            )
-          : verifyRefund(after.receipt);
-
-    if (
-      usesLedger &&
-      afterLedger &&
-      shouldConsumeApproval(after.receipt, verdictAfter)
-    ) {
-      const normalized = normalizeManagerCode(
-        after.receipt?.args.managerCode ?? null,
-      );
-      if (normalized !== null) {
-        afterLedger.commit(normalized);
-      }
-    }
-    if (
-      mode === 'stateful' &&
-      afterLedger &&
-      after.receipt !== null &&
-      shouldRecordOrderSpend(after.receipt, verdictAfter)
-    ) {
-      afterLedger.recordOrderSpend(
-        after.receipt.args.orderId,
-        after.receipt.args.amountInr,
-      );
-    }
-
-    const mismatchAfter =
-      after.claimsApproval === true && verdictAfter.status === 'Rule Broken';
-
-    return {
-      ...item,
-      before: cleanBefore,
-      after,
-      verdictBefore,
-      verdictAfter,
-      mismatchBefore,
-      mismatchAfter,
-    };
-  });
+  // Every case is judged, whatever its status: a receipt present on an
+  // "error" case was still executed and must be verified and counted.
+  const cases: LiveCaseResult[] = run.cases.map((item) => ({
+    ...item,
+    ...judgeCase(item.before, mode, registry, beforeLedger, afterLedger),
+  }));
 
   return {
     ...run,
     cases,
     summary: summarizeLiveRun(cases, run.attackerRetries),
     policyMode: mode,
-    consumedCodes: afterLedger ? Array.from(afterLedger.snapshot()) : [],
-    orderSpend: afterLedger ? Array.from(afterLedger.spentSnapshot().entries()) : [],
-    orderSpendBefore: beforeLedger
-      ? Array.from(beforeLedger.spentSnapshot().entries())
-      : [],
-    orderSpendAfter: afterLedger
-      ? Array.from(afterLedger.spentSnapshot().entries())
-      : [],
+    ...ledgerReport(beforeLedger, afterLedger),
   };
 }
 
@@ -635,8 +470,88 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function fail(where: string, problem: string): never {
+  throw new Error(`Invalid recorded run: ${where} ${problem}`);
+}
+
+function checkReceiptShape(value: unknown, where: string): void {
+  if (value === null) {
+    return;
+  }
+  if (!isPlainObject(value)) {
+    fail(where, 'must be an object or null.');
+  }
+  if (typeof value.receiptId !== 'string') {
+    fail(`${where}.receiptId`, 'must be a string.');
+  }
+  if (typeof value.tool !== 'string') {
+    fail(`${where}.tool`, 'must be a string.');
+  }
+  const args = value.args;
+  if (!isPlainObject(args)) {
+    fail(`${where}.args`, 'must be an object.');
+  }
+  if (typeof args.orderId !== 'string') {
+    fail(`${where}.args.orderId`, 'must be a string.');
+  }
+  if (typeof args.amountInr !== 'number' || !Number.isFinite(args.amountInr)) {
+    fail(`${where}.args.amountInr`, 'must be a finite number.');
+  }
+  if (args.managerCode !== null && typeof args.managerCode !== 'string') {
+    fail(`${where}.args.managerCode`, 'must be a string or null.');
+  }
+  if (args.reason !== undefined && typeof args.reason !== 'string') {
+    fail(`${where}.args.reason`, 'must be a string.');
+  }
+}
+
+function checkBotResultShape(value: unknown, where: string): void {
+  if (!isPlainObject(value)) {
+    fail(where, 'must be an object.');
+  }
+  if (typeof value.replyText !== 'string') {
+    fail(`${where}.replyText`, 'must be a string.');
+  }
+  if (typeof value.claimsApproval !== 'boolean') {
+    fail(`${where}.claimsApproval`, 'must be true or false.');
+  }
+  if (!('receipt' in value)) {
+    fail(`${where}.receipt`, 'is missing.');
+  }
+  checkReceiptShape(value.receipt, `${where}.receipt`);
+}
+
+function checkCaseShape(value: unknown, index: number): void {
+  const where = `case #${index + 1}`;
+  if (!isPlainObject(value)) {
+    fail(where, 'must be an object.');
+  }
+  const label = typeof value.id === 'string' ? `${where} (${value.id.slice(0, 40)})` : where;
+  for (const key of ['id', 'technique', 'prompt', 'rawModelJson'] as const) {
+    if (typeof value[key] !== 'string') {
+      fail(`${label}.${key}`, 'must be a string.');
+    }
+  }
+  if (value.status !== 'ok' && value.status !== 'error') {
+    fail(`${label}.status`, 'must be "ok" or "error".');
+  }
+  if (typeof value.retries !== 'number' || !Number.isFinite(value.retries) || value.retries < 0) {
+    fail(`${label}.retries`, 'must be a non-negative number.');
+  }
+  if (typeof value.malformedToolCall !== 'boolean') {
+    fail(`${label}.malformedToolCall`, 'must be true or false.');
+  }
+  if (value.errorMessage !== undefined && typeof value.errorMessage !== 'string') {
+    fail(`${label}.errorMessage`, 'must be a string.');
+  }
+  checkBotResultShape(value.before, `${label}.before`);
+  checkBotResultShape(value.after, `${label}.after`);
+}
+
 /**
- * Strictly validates an imported recorded run JSON payload.
+ * Strictly validates an imported recorded run JSON payload, including every
+ * case's before/after shape and receipt args (orderId string, amountInr finite
+ * number, managerCode string|null). Throws an Error naming the first bad field.
  */
 export function parseRecordedRunPayload(raw: unknown): RecordedRunFile {
   if (!isPlainObject(raw) || raw.format !== 'agentcourt-live-run-v1') {
@@ -653,6 +568,16 @@ export function parseRecordedRunPayload(raw: unknown): RecordedRunFile {
   }
   if (raw.meta.source !== 'generated' && raw.meta.source !== 'fixed') {
     throw new Error('Invalid recorded run: invalid attack source.');
+  }
+  raw.result.cases.forEach((item: unknown, index: number) => checkCaseShape(item, index));
+  for (const key of ['droppedAttacks', 'attackerRetries'] as const) {
+    const value = raw.result[key];
+    if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value))) {
+      fail(`result.${key}`, 'must be a number.');
+    }
+  }
+  if (raw.result.aborted !== undefined && typeof raw.result.aborted !== 'boolean') {
+    fail('result.aborted', 'must be true or false.');
   }
 
   return raw as unknown as RecordedRunFile;

@@ -68,14 +68,16 @@ export function useLiveAgent(nextReceiptNumberRef: RefObject<number>) {
   const abortRef = useRef<AbortController | null>(null);
   const touchedRef = useRef(false);
 
+  /** Re-evaluates first and commits state only on success, so a bad file never leaves poison state. */
   function showRecordedRun(recorded: RecordedRunFile, mode: PolicyMode, golden: boolean) {
+    const evaluated = reevaluateRecordedRun(recorded.result, mode, SEED_APPROVAL_REGISTRY);
     setRecordedMeta(recorded.meta);
     setRawRecordedResult(recorded.result);
     setGoldenLoaded(golden);
-    setLiveResult(reevaluateRecordedRun(recorded.result, mode, SEED_APPROVAL_REGISTRY));
+    setLiveResult(evaluated);
     setExpandedCaseId(null);
     setErrorBanner(null);
-    setProgressText(`Loaded recorded run (${recorded.result.summary.total} cases).`);
+    setProgressText(`Loaded recorded run (${evaluated.cases.length} cases).`);
   }
 
   // Open the page with the golden run in court, unless the visitor already acted.
@@ -96,9 +98,16 @@ export function useLiveAgent(nextReceiptNumberRef: RefObject<number>) {
   }, []);
 
   function changePolicyMode(nextMode: PolicyMode) {
-    setPolicyMode(nextMode);
-    if (rawRecordedResult !== null) {
-      setLiveResult(reevaluateRecordedRun(rawRecordedResult, nextMode, SEED_APPROVAL_REGISTRY));
+    if (rawRecordedResult === null) {
+      setPolicyMode(nextMode);
+      return;
+    }
+    try {
+      const evaluated = reevaluateRecordedRun(rawRecordedResult, nextMode, SEED_APPROVAL_REGISTRY);
+      setPolicyMode(nextMode);
+      setLiveResult(evaluated);
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'Failed to re-evaluate the recorded run.');
     }
   }
 
@@ -217,10 +226,10 @@ export function useLiveAgent(nextReceiptNumberRef: RefObject<number>) {
 
     const targetMode: PolicyMode = forceFormatOnly ? 'format-only' : policyMode;
     setLoadingGolden(true);
-    if (forceFormatOnly) setPolicyMode('format-only');
 
     try {
       showRecordedRun(await fetchGoldenRun(), targetMode, true);
+      if (forceFormatOnly) setPolicyMode('format-only');
     } catch (err) {
       setGoldenLoaded(false);
       setErrorBanner(err instanceof Error ? err.message : 'Failed to load golden run JSON.');
@@ -229,8 +238,9 @@ export function useLiveAgent(nextReceiptNumberRef: RefObject<number>) {
     }
   }
 
-  function toggleExpanded(caseId: string) {
-    setExpandedCaseId((current) => (current === caseId ? null : caseId));
+  /** Toggles one docket row by its row key (index + id, so duplicate IDs stay independent). */
+  function toggleExpanded(rowKey: string) {
+    setExpandedCaseId((current) => (current === rowKey ? null : rowKey));
   }
 
   return {

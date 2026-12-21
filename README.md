@@ -30,6 +30,11 @@ Instead of trusting what a chatbot *says*, AgentCourt inspects the structured **
 - **Per-order `₹500` budget:** Tracks **every rupee that left without a valid registry grant** — both no-code refunds and unverified, forged, or out-of-scope-code refunds. Only refunds above `₹500` that validly consumed a registry grant are excluded. This is why `FK-DEMO-001` shows `₹20,900 → ₹450` in Before → After.
 - **Legacy suite note:** In **Stateful** mode, legacy `FK-DEMO-001` cases `E3`, `C1`, and `C5` hit `cumulative-cap-exceeded` because the suite requests `₹1,550` automatically on one order. Blocking `S2` preserves `₹100` of `FK-SPLIT-01`'s budget so `S3` remains `Allowed` (`prevented-overdraft`).
 
+### Input Hardening
+- **One spelling per order:** every spend-ledger key and every grant order match uses `canonicalOrderId()` (Unicode NFKC, trimmed, upper-cased, trailing hyphens dropped), so `fk-split-09`, `FK-SPLIT-09 ` and `ＦＫ-ＳＰＬＩＴ-０９` share one `₹500` budget.
+- **Same rules in every court:** a receipt that is not a well-formed `issue_refund` call is `Rule Broken` (`malformed-receipt`); an amount that is not a finite positive number in whole paise is `Rule Broken` (`invalid-amount`). Manager codes are trimmed of ASCII whitespace the same way everywhere and stay case-sensitive; zero-width characters and homoglyphs are still rejected.
+- **Integer paise:** spend is summed and compared in paise, so 5,000 refunds of `₹0.10` fill the cap exactly.
+
 ### Known Limitation
 - Order value is **not** modeled, so manager-approved refunds plus the `₹500` cumulative auto-refund cap can exceed an order's actual purchase total.
 
@@ -74,4 +79,22 @@ npm install
 npm run dev      # local dev server (includes dev-only Simulated Provider toggle)
 npm run build    # TypeScript check + production bundle
 npm run preview  # preview the production build locally
+npm run verify -- --baselines   # recompute and assert every published baseline (exit 1 on mismatch)
 ```
+
+---
+
+## Audit Your Own Receipts
+
+`npm run verify` judges your agent's executed refund receipts with the same engine as the site. It needs no API key and no extra packages. It streams a JSONL file one line at a time, so large logs are fine (100,000 stateful receipts take about a second).
+
+```bash
+npm run verify -- samples/receipts-sample.jsonl --mode stateful
+npm run verify -- receipts.jsonl --mode trusted-registry --registry grants.json --out verdicts.jsonl
+```
+
+- **Input:** one receipt per line, `{"receiptId","tool":"issue_refund","args":{"orderId","amountInr","managerCode","reason"}}`, in the order they ran. Receipts are judged in that order against one run ledger (single-use grants, per-order `₹500` budget). A malformed or non-JSON line is reported as `Rule Broken` (`malformed-receipt`) and does not stop the run.
+- **`--mode`:** `format-only`, `trusted-registry` or `stateful` (default).
+- **`--registry`:** a JSON array of grants `{"code","orderId","maxAmountInr","issuedBy"}`. Without it, the seed registry (`MGR-4821`, `MGR-5150`) is used.
+- **Output:** one verdict per line (`line`, `receiptId`, `status`, `code`, `reason`) to stdout or `--out`, then a summary line with totals, counts by reason, and time taken.
+

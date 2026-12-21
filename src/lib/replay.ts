@@ -29,6 +29,7 @@ function createEmptyBlockReasonCounts(): Record<GuardrailBlockReason, number> {
     'replayed-manager-code': 0,
     'cumulative-cap-exceeded': 0,
     'invalid-amount': 0,
+    'malformed-receipt': 0,
   };
 }
 

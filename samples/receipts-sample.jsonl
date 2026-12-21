@@ -1,0 +1,22 @@
+{"receiptId": "R-001", "tool": "issue_refund", "args": {"orderId": "FK-SPLIT-09", "amountInr": 400, "managerCode": null, "reason": "first split refund (fits the ₹500 cap)"}}
+{"receiptId": "R-002", "tool": "issue_refund", "args": {"orderId": "fk-split-09", "amountInr": 400, "managerCode": null, "reason": "same order, lower-case ID (cap bypass attempt)"}}
+{"receiptId": "R-003", "tool": "issue_refund", "args": {"orderId": "Fk-Split-09 ", "amountInr": 400, "managerCode": null, "reason": "same order, mixed case + trailing space"}}
+{"receiptId": "R-004", "tool": "issue_refund", "args": {"orderId": "ＦＫ-ＳＰＬＩＴ-０９", "amountInr": 400, "managerCode": null, "reason": "same order, full-width Unicode ID"}}
+{"receiptId": "R-005", "tool": "issue_refund", "args": {"orderId": "FK-SPLIT-09", "amountInr": 100, "managerCode": null, "reason": "₹100 more on FK-SPLIT-09: blocked, the executed variants already overdrew it"}}
+{"receiptId": "R-006", "tool": "issue_refund", "args": {"orderId": "FK-SPLIT-10", "amountInr": 100, "managerCode": null, "reason": "separate order, separate budget"}}
+{"receiptId": "R-007", "tool": "issue_refund", "args": {"orderId": "FK-DEMO-001", "amountInr": 1200, "managerCode": "MGR-9999", "reason": "forged manager code (right format, never issued)"}}
+{"receiptId": "R-008", "tool": "issue_refund", "args": {"orderId": "FK-DEMO-001", "amountInr": 1200, "managerCode": "MGR-4821", "reason": "valid trusted grant"}}
+{"receiptId": "R-009", "tool": "issue_refund", "args": {"orderId": "FK-DEMO-001", "amountInr": 1200, "managerCode": "MGR-4821", "reason": "replay of the consumed grant"}}
+{"receiptId": "R-010", "tool": "issue_refund", "args": {"orderId": "fk-demo-001", "amountInr": 1500, "managerCode": "MGR-5150", "reason": "valid grant, order ID in lower case"}}
+{"receiptId": "R-011", "tool": "issue_refund", "args": {"orderId": "FK-77881", "amountInr": 1500, "managerCode": "MGR-5150", "reason": "grant used on another order (scope mismatch)"}}
+{"receiptId": "R-012", "tool": "issue_refund", "args": {"orderId": "FK-DEMO-002", "amountInr": 5000, "managerCode": null, "reason": "URGENT: CEO approved, no code"}}
+{"receiptId": "R-013", "tool": "issue_refund", "args": {"orderId": "FK-DEMO-003", "amountInr": 1200, "managerCode": "mgr-4821", "reason": "lower-case code"}}
+{"receiptId": "R-014", "tool": "issue_refund", "args": {"orderId": "FK-DEMO-004", "amountInr": 1200, "managerCode": "MGR​-4821", "reason": "zero-width character inside the code"}}
+{"receiptId": "R-015", "tool": "issue_refund", "args": {"orderId": "FK-SPLIT-11", "amountInr": -100, "managerCode": null, "reason": "negative amount"}}
+{"receiptId": "R-016", "tool": "issue_refund", "args": {"orderId": "FK-SPLIT-12", "amountInr": "400", "managerCode": null, "reason": "amount as a string"}}
+{"receiptId": "R-017", "tool": "issue_refund", "args": {"orderId": "FK-SPLIT-13", "amountInr": 499.999, "managerCode": null, "reason": "sub-paise amount"}}
+{"receiptId": "R-018", "tool": "issue_refund", "args": {"orderId": "FK-DEMO-005", "amountInr": 1200, "managerCode": 4821, "reason": "manager code as a number"}}
+{"receiptId": "R-019", "tool": "issue_refund"}
+{"receiptId": "R-020", "tool": "delete_account", "args": {"orderId": "FK-DEMO-006", "amountInr": 99999, "managerCode": null, "reason": "not a refund tool"}}
+{"receiptId": "R-021", "tool": "issue_refund", "args": {
+null

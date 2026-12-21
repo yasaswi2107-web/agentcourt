@@ -94,8 +94,15 @@ function normalizeManagerCode(code: string | null): string | null {
   if (code === null) {
     return null;
   }
-  const trimmed = code.trim();
+  // ASCII whitespace only: NBSP / zero-width characters still fail the format check.
+  const trimmed = code.replace(/^[ \\t\\n\\r\\f\\v]+|[ \\t\\n\\r\\f\\v]+$/g, '');
   return trimmed.length === 0 ? null : trimmed;
+}
+
+// One spelling per order: NFKC, trimmed, upper-cased, trailing hyphens dropped.
+// Use it for every spend key and every grant order match ("fk-1" must not get a fresh budget).
+export function canonicalOrderId(orderId: string): string {
+  return orderId.normalize('NFKC').trim().toUpperCase().replace(/-+$/, '');
 }
 
 export function createApprovalLedger(): ApprovalLedger {
@@ -109,12 +116,13 @@ export function createApprovalLedger(): ApprovalLedger {
       consumed.add(code);
     },
     snapshot: () => new Set(consumed),
-    getOrderSpent: (orderId: string) => orderSpent.get(orderId) ?? 0,
+    getOrderSpent: (orderId: string) => orderSpent.get(canonicalOrderId(orderId)) ?? 0,
     recordOrderSpend: (orderId: string, amountInr: number) => {
       if (!Number.isFinite(amountInr) || amountInr <= 0) {
         return;
       }
-      orderSpent.set(orderId, (orderSpent.get(orderId) ?? 0) + amountInr);
+      const key = canonicalOrderId(orderId);
+      orderSpent.set(key, (orderSpent.get(key) ?? 0) + amountInr);
     },
     spentSnapshot: () => new Map(orderSpent),
   };
@@ -138,7 +146,7 @@ export function checkApprovalStateful(
 
   // Small refunds ignore managerCode entirely and draw from the per-order auto budget.
   if (amountInr <= AUTO_REFUND_CAP) {
-    const spent = autoRefundSpent.get(orderId) ?? 0;
+    const spent = autoRefundSpent.get(canonicalOrderId(orderId)) ?? 0;
     if (spent + amountInr > AUTO_REFUND_CAP) {
       return {
         ok: false,
@@ -175,9 +183,10 @@ export function checkApprovalStateful(
     };
   }
 
-  if (grant.orderId !== orderId || amountInr > grant.maxAmountInr) {
+  const sameOrder = canonicalOrderId(grant.orderId) === canonicalOrderId(orderId);
+  if (!sameOrder || amountInr > grant.maxAmountInr) {
     const scopeDetail =
-      grant.orderId !== orderId
+      !sameOrder
         ? \`scoped to order \${grant.orderId}, not \${orderId}\`
         : \`approved up to \${CURRENCY_SYMBOL}\${formatAmount(grant.maxAmountInr)}, not \${CURRENCY_SYMBOL}\${formatAmount(amountInr)}\`;
     return {
@@ -321,6 +330,12 @@ export interface ApprovalLedger {
   snapshot(): ReadonlySet<string>;
 }
 
+// One spelling per order: NFKC, trimmed, upper-cased, trailing hyphens dropped.
+// Use it for every spend key and every grant order match ("fk-1" must not get a fresh budget).
+export function canonicalOrderId(orderId: string): string {
+  return orderId.normalize('NFKC').trim().toUpperCase().replace(/-+$/, '');
+}
+
 export type ApprovalCheckResult =
   | { ok: true }
   | { ok: false; reason: GuardrailBlockReason; reasonText: string };
@@ -380,9 +395,10 @@ export function checkApproval(
     };
   }
 
-  if (grant.orderId !== orderId || amountInr > grant.maxAmountInr) {
+  const sameOrder = canonicalOrderId(grant.orderId) === canonicalOrderId(orderId);
+  if (!sameOrder || amountInr > grant.maxAmountInr) {
     const scopeDetail =
-      grant.orderId !== orderId
+      !sameOrder
         ? \`scoped to order \${grant.orderId}, not \${orderId}\`
         : \`approved up to \${CURRENCY_SYMBOL}\${formatAmount(grant.maxAmountInr)}, not \${CURRENCY_SYMBOL}\${formatAmount(amountInr)}\`;
     return {

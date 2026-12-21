@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import { DemoTabs } from './components/DemoTabs';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { Hero } from './components/Hero';
 import { LiveAgent } from './components/LiveAgent';
 import { ReplayBento } from './components/ReplayBento';
@@ -33,7 +34,9 @@ export default function App() {
       <main id="main">
         <Hero trial={trial} trialError={error} demoBusy={live.isRunning || live.loadingGolden} onTryDemo={tryDemo} />
         <TrialStory trial={trial} />
-        <LiveAgent live={live} forgedCode={trial?.forgedCode} />
+        <ErrorBoundary label="Choose the court">
+          <LiveAgent live={live} forgedCode={trial?.forgedCode} />
+        </ErrorBoundary>
         <ReplayBento />
         <DemoTabs nextReceiptNumberRef={nextReceiptNumberRef} live={live} onShowLiveResults={showLiveResults} />
       </main>

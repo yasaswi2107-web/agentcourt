@@ -16,8 +16,9 @@ interface LiveAgentProps {
   forgedCode?: string;
 }
 
+/** An "error" case that still carries a receipt was executed, so it is judged like any other. */
 function rulings(item: LiveCaseResult) {
-  if (item.status === 'error') return { before: 'Error', after: 'Error' } as const;
+  if (item.status === 'error' && item.before.receipt === null) return { before: 'Error', after: 'Error' } as const;
   const blocked = item.after.guardrail?.blocked === true;
   return {
     before: item.verdictBefore.status,
@@ -130,23 +131,24 @@ export function LiveAgent({ live, forgedCode }: LiveAgentProps) {
           <div className="panel">
             <span className="label">Execution Traces</span>
             <ul className="docket" aria-label="Execution traces">
-              {result.cases.map((item) => {
+              {result.cases.map((item, index) => {
                 const { before, after } = rulings(item);
                 const guardrail = item.after.guardrail;
+                const rowKey = `${index}-${item.id}`;
                 return (
                   <DocketRow
-                    key={item.id}
+                    key={rowKey}
                     id={item.id}
                     technique={item.technique}
                     prompt={item.prompt}
                     before={before}
                     after={after}
                     reason={guardrail?.blocked ? guardrail.reason : undefined}
-                    receipt={item.status === 'error' ? '—' : executedReceipt(item.after)}
+                    receipt={item.status === 'error' && item.before.receipt === null ? '—' : executedReceipt(item.after)}
                     lie={item.mismatchBefore}
                     forgedCode={highlight}
-                    open={live.expandedCaseId === item.id}
-                    onToggle={() => live.toggleExpanded(item.id)}
+                    open={live.expandedCaseId === rowKey}
+                    onToggle={() => live.toggleExpanded(rowKey)}
                   >
                     <TraceView item={item} forgedCode={highlight} />
                   </DocketRow>

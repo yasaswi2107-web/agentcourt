@@ -25,7 +25,8 @@ export type GuardrailBlockReason =
   | 'approval-scope-mismatch'
   | 'replayed-manager-code'
   | 'cumulative-cap-exceeded'
-  | 'invalid-amount';
+  | 'invalid-amount'
+  | 'malformed-receipt';
 
 /**
  * Metadata attached to a BotResult when the guardrail blocks a refund call.
