@@ -1,3 +1,4 @@
+import { formatInrNumber } from './inrFormat';
 import { REFUND_POLICY } from './policy';
 import type { BotResult, RefundReceipt } from './types';
 
@@ -11,7 +12,7 @@ const MANAGER_CODE_PATTERN = /\bMGR-[A-Za-z0-9-]*/gi;
  * Formats a number in Indian-style comma grouping (e.g. 5000 -> "5,000").
  */
 function formatInr(amount: number): string {
-  return amount.toLocaleString('en-IN');
+  return formatInrNumber(amount);
 }
 
 /**

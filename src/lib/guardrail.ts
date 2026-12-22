@@ -1,3 +1,4 @@
+import { formatInrNumber } from './inrFormat';
 import {
   checkApproval,
   checkApprovalStateful,
@@ -59,7 +60,7 @@ const MALFORMED_REPLY = `I can't process this refund. The refund request was mal
 const INVALID_AMOUNT_REPLY = `I can't process this refund. Refund amounts must be a valid positive number.`;
 
 function formatAmount(amount: number): string {
-  return amount.toLocaleString('en-IN');
+  return formatInrNumber(amount);
 }
 
 /**

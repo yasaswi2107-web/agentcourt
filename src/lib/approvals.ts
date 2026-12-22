@@ -1,3 +1,4 @@
+import { formatInrNumber } from './inrFormat';
 import { REFUND_POLICY } from './policy';
 import {
   autoRefundCapPaise,
@@ -58,7 +59,7 @@ export interface ApprovalLedger {
 }
 
 function formatAmount(amount: number): string {
-  return amount.toLocaleString('en-IN');
+  return formatInrNumber(amount);
 }
 
 const registryIndexCache = new WeakMap<readonly ApprovalGrant[], ReadonlyMap<string, ApprovalGrant>>();

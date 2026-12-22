@@ -1,3 +1,4 @@
+import { formatInrNumber } from './inrFormat';
 import {
   createApprovalLedger,
   parseApprovalRegistry,
@@ -143,7 +144,7 @@ export function checkBaselines(goldenRunJson: unknown): BaselineCheck[] {
     if (mode === 'stateful') {
       const before = new Map(result.orderSpendBefore ?? []).get('FK-DEMO-001') ?? 0;
       const after = new Map(result.orderSpendAfter ?? []).get('FK-DEMO-001') ?? 0;
-      add('Golden run stateful FK-DEMO-001 spend (before→after)', '₹1,200→₹0', `₹${before.toLocaleString('en-IN')}→₹${after.toLocaleString('en-IN')}`);
+      add('Golden run stateful FK-DEMO-001 spend (before→after)', '₹1,200→₹0', `₹${formatInrNumber(before)}→₹${formatInrNumber(after)}`);
     }
   }
 

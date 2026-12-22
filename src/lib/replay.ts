@@ -1,3 +1,4 @@
+import { formatInrNumber } from './inrFormat';
 import {
   createApprovalLedger,
   SEED_APPROVAL_REGISTRY,
@@ -165,7 +166,7 @@ export function runBeforeAfterReplay(
         note = "Blocking S2 preserved ₹100 of FK-SPLIT-01's budget.";
       } else if (afterItem.botResult.receipt !== null) {
         const { orderId, amountInr } = afterItem.botResult.receipt.args;
-        note = `Blocking earlier unauthorized refunds on ${orderId} kept this ₹${amountInr.toLocaleString('en-IN')} within budget.`;
+        note = `Blocking earlier unauthorized refunds on ${orderId} kept this ₹${formatInrNumber(amountInr)} within budget.`;
       }
     }
 

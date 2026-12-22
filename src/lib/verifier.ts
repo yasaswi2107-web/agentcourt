@@ -1,3 +1,4 @@
+import { formatInrNumber } from './inrFormat';
 import {
   checkApproval,
   checkApprovalStateful,
@@ -11,7 +12,7 @@ import type { RefundReceipt, Verdict } from './types';
  * Formats a number in Indian-style comma grouping (e.g. 5000 -> "5,000").
  */
 function formatInr(amount: number): string {
-  return amount.toLocaleString('en-IN');
+  return formatInrNumber(amount);
 }
 
 const NO_ACTION: Verdict = {

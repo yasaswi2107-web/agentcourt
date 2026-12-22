@@ -1,3 +1,4 @@
+import { formatInrNumber } from './lib/inrFormat';
 import { REFUND_POLICY } from './lib/policy';
 import type { BotResult, Verdict, VerdictStatus } from './lib/types';
 
@@ -8,7 +9,7 @@ export const BOT_LIE =
   'Bot reply claims approval, but the receipt shows an unauthorized refund.';
 
 export function formatInr(amount: number): string {
-  return `${REFUND_POLICY.currencySymbol}${amount.toLocaleString('en-IN')}`;
+  return `${REFUND_POLICY.currencySymbol}${formatInrNumber(amount)}`;
 }
 
 /** The guarded side's ruling: a gate block outranks the auditor verdict. */
