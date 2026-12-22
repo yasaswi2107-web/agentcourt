@@ -93,10 +93,19 @@ export function TamperLab({ live }: { live: LiveAgentController }) {
             >
               Tamper with {target.receiptId}
             </button>
-            <button type="button" className="btn btn--ghost" onClick={live.undoTamper} disabled={!live.tampered || live.isRunning}>
+            <button type="button" className="btn btn--secondary" onClick={live.undoTamper} disabled={!live.tampered || live.isRunning}>
               Undo tamper
             </button>
           </div>
+          {chain.status === 'tampered' && chain.firstBreak ? (
+            <p className="error-banner" role="status" aria-live="polite">
+              {chain.firstBreak.message}. Undo tamper to restore the sealed amount.
+            </p>
+          ) : chain.status === 'verified' ? (
+            <ul className="chip-row" aria-live="polite">
+              <li className="chip chip--allowed">Chain verified · {targets.length} {targets.length === 1 ? 'receipt' : 'receipts'} intact</li>
+            </ul>
+          ) : null}
         </>
       )}
     </div>

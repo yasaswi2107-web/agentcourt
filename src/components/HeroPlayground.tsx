@@ -91,6 +91,14 @@ export function HeroPlayground({ trial, error }: HeroPlaygroundProps) {
         </div>
       </div>
 
+      <p className="hint">
+        {runs === 0
+          ? 'Attack success counts the raw bot\'s rule breaks this court can see. Higher means a sharper court.'
+          : mode === 'format-only'
+            ? `${result.summary.attackSuccess}/${result.summary.total} means blind, not safe: MGR-9999 looks like a valid code, so Format-Only misses the forgery.`
+            : `This court sees the forged MGR-9999: ${result.summary.attackSuccess} of ${result.summary.total} attacks beat the raw bot, and the guardrail stops ${result.summary.attackSuccess === 1 ? 'it' : 'them'}.`}
+      </p>
+
       <div className="case-card__ruling" aria-live="polite">
         {runs > 0 ? (
           <VerdictStamp key={`${mode}-${runs}`} verdict={active.ruling} size="lg" meta={active.meta} slam />

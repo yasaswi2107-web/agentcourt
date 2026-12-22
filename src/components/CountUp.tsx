@@ -22,7 +22,9 @@ export function CountUp({ value, from, duration = 300 }: CountUpProps) {
     mounted.current = true;
     let frame = 0;
 
-    if (start === value || prefersReducedMotion()) {
+    // A hidden tab or a screenshot tool can pause requestAnimationFrame mid-count,
+    // which would freeze a partial number such as 8 → 5. Snap straight to the value then.
+    if (start === value || prefersReducedMotion() || document.visibilityState === 'hidden') {
       shown.current = value;
       frame = requestAnimationFrame(() => setDisplay(value));
       return () => cancelAnimationFrame(frame);
@@ -37,7 +39,16 @@ export function CountUp({ value, from, duration = 300 }: CountUpProps) {
       if (progress < 1) frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    // Safety net: the final number always lands, even if frames stop arriving.
+    const settle = window.setTimeout(() => {
+      cancelAnimationFrame(frame);
+      shown.current = value;
+      setDisplay(value);
+    }, ms + 150);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(settle);
+    };
   }, [value, duration]);
 
   return <span className="num">{display}</span>;

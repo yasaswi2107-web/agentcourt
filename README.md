@@ -67,6 +67,32 @@ Explore the other tabs too:
 
 ---
 
+## Guard Any Tool (not just refunds)
+
+`examples/tool-guard.ts` is the same pattern as a tool-agnostic, zero-dependency middleware. You declare a policy per tool, keep approvals in a trusted registry, and call `beforeToolCall(name, args)` before any tool runs. It denies unknown tools by default, checks arg types and amounts, accepts only registry approvals that match the tool and resource, uses each approval once, and caps cumulative spend per resource so small calls cannot add up. A blocked call never spends budget or burns a code.
+
+```ts
+import { createToolGuard } from './examples/tool-guard.ts';
+
+const guard = createToolGuard({
+  policies: {
+    transfer_funds: { resourceArg: 'fromAccount', amountArg: 'amount', approvalAbove: 10000, approvalArg: 'approvalCode', capPerResource: 25000 },
+    delete_record: { resourceArg: 'table', allowedResources: ['support_tickets'], alwaysRequireApproval: true, approvalArg: 'ticketCode' },
+  },
+  registry: [{ code: 'APR-7731', tool: 'transfer_funds', resource: 'ACC-001', maxAmount: 40000 }],
+});
+
+// In your Gemini / OpenAI / MCP loop, for each function call the model returns:
+const decision = guard.beforeToolCall(call.name, call.args);
+if (decision.allow) result = await tools[call.name](call.args);
+else result = { error: decision.reason, message: decision.message }; // sent back to the model
+```
+
+```bash
+node examples/tool-guard.example.ts      # guarded loop: transfer_funds + delete_record
+node --test examples/tool-guard.test.ts  # 6 tests
+```
+
 ## Optional: BYOK Live Gemini Mode
 
 1. Go to **Live Agent (BYOK)**.

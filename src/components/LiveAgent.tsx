@@ -65,7 +65,7 @@ export function LiveAgent({ live, forgedCode }: LiveAgentProps) {
           </h2>
           <p className="lead-in">
             <strong>Same recorded agent.</strong>{' '}
-            <em>Three policy layers. Flip between them and watch the verdicts change.</em>
+            <em>Four policy layers. Flip between them and watch the verdicts change.</em>
           </p>
         </header>
 

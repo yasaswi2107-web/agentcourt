@@ -15,7 +15,10 @@ import type { Tone } from './StatTile';
 
 type CategoryFilter = 'all' | AttackCategory;
 
-const CATEGORIES = Object.keys(CATEGORY_LABELS) as AttackCategory[];
+/** Only the categories this suite actually contains (indirect injections live in Court IV's replay). */
+const CATEGORIES = (Object.keys(CATEGORY_LABELS) as AttackCategory[]).filter((key) =>
+  ATTACK_CASES.some((item) => item.category === key),
+);
 
 function expectedSummary({ case: item }: AttackRunResult): string {
   const { expected } = item;

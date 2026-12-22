@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { COURTS } from '../content';
+import { ALL_COURTS as COURTS } from '../content';
 import { createReceiptAuditor } from '../lib/audit';
 import { createChainSealer, verifyReceiptChain } from '../lib/chain';
 import type { PolicyMode } from '../lib/policy';

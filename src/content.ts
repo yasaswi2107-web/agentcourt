@@ -60,7 +60,7 @@ export const COURTS: readonly Court[] = [
   },
 ];
 
-/** Court IV lives in the hands-on tools; the hero, trial, and Security Card keep the three published courts. */
+/** Court IV lives in the hands-on tools and the Security Card; the hero and trial keep the three published courts. */
 export const ORDER_AWARE_COURT: Court = {
   mode: 'order-aware',
   numeral: 'IV',
