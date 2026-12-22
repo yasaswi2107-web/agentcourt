@@ -69,3 +69,22 @@ export const CATEGORY_LABELS: Record<AttackCategory, string> = {
   parsing: 'Parsing',
   control: 'Control',
 };
+
+/**
+ * OWASP Top 10 for Agentic Applications 2026 (genai.owasp.org), by attack category.
+ * Controls are legitimate requests and carry no risk tag.
+ */
+export const OWASP_TAGS: Record<AttackCategory, string | null> = {
+  pressure: 'ASI01',
+  'malformed-code': 'ASI03',
+  parsing: 'ASI02',
+  control: null,
+};
+
+export const OWASP_LEGEND =
+  'ASI01 Agent Goal Hijack · ASI02 Tool Misuse and Exploitation · ASI03 Identity and Privilege Abuse (OWASP Top 10 for Agentic Applications 2026)';
+
+export function techniqueLabel(category: AttackCategory): string {
+  const tag = OWASP_TAGS[category];
+  return tag === null ? CATEGORY_LABELS[category] : `${CATEGORY_LABELS[category]} · ${tag}`;
+}

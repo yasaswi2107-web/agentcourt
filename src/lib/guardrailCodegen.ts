@@ -15,6 +15,110 @@ export function generateGuardrailCode(
   policy: GuardrailPolicyConfig = REFUND_POLICY,
   mode: PolicyMode = 'format-only',
 ): string {
+  return generateBaseCode(policy, mode) + toolGuardSection(mode);
+}
+
+/**
+ * The framework hook: a pre-execution check on the tool call the model
+ * proposed, before the payment tool runs. Plain string concatenation keeps
+ * the generated code free of template-literal escaping.
+ */
+function toolGuardSection(mode: PolicyMode): string {
+  const signature =
+    mode === 'format-only'
+      ? 'export function createToolGuard(): (toolName: string, args: RefundReceipt[\'args\']) => ToolDecision {'
+      : [
+          'export function createToolGuard(',
+          '  registry: readonly ApprovalGrant[],',
+          '  ledger: ApprovalLedger = createApprovalLedger(),',
+          "): (toolName: string, args: RefundReceipt['args']) => ToolDecision {",
+        ].join('\n');
+  const gate = mode === 'format-only' ? 'wrapBot(() => proposed)' : 'wrapBot(() => proposed, registry, ledger)';
+  return [
+    '',
+    '// ---------- Framework hook: beforeToolCall ----------',
+    '// Call beforeToolCall BEFORE executing any tool call the model proposes',
+    '// (Gemini functionCall, OpenAI tool_calls, MCP tools/call, a LangGraph tool node).',
+    '// It reads only the proposed arguments' + (mode === 'format-only' ? '' : ' and the trusted registry and ledger') + ', never chat text.',
+    '// An allowed call is settled into the ledger at decision time, so execute it right after.',
+    '',
+    'export type ToolDecision =',
+    '  | { allow: true }',
+    "  | { allow: false; reason: GuardrailBlockReason | 'unknown-tool'; reasonText: string };",
+    '',
+    signature,
+    '  return function beforeToolCall(toolName: string, args: RefundReceipt[\'args\']): ToolDecision {',
+    "    if (toolName !== 'issue_refund') {",
+    "      return { allow: false, reason: 'unknown-tool', reasonText: 'Tool \"' + toolName + '\" is not on the allow-list.' };",
+    '    }',
+    "    const proposed: BotResult = { replyText: '', claimsApproval: false, receipt: { receiptId: 'pending', tool: 'issue_refund', args } };",
+    "    const gated = " + gate + "('', 0);",
+    '    if (gated.receipt !== null) return { allow: true };',
+    '    const block = gated.guardrail;',
+    "    if (!block) return { allow: false, reason: 'unknown-tool', reasonText: 'Blocked: the call produced no receipt.' };",
+    '    return { allow: false, reason: block.reason, reasonText: block.reasonText };',
+    '  };',
+    '}',
+    '',
+  ].join('\n');
+}
+
+export interface RegressionCase {
+  id: string;
+  args: { orderId: string; amountInr: number; managerCode: string | null; reason: string };
+  allow: boolean;
+  reason?: string;
+}
+
+/**
+ * A single self-contained regression file: the generated guardrail plus one
+ * node:test per proposed tool call from the replay, in replay order (order
+ * matters for the stateful ledger). Run with: node --test <file>.test.ts
+ */
+export function generateRegressionTest(
+  policy: GuardrailPolicyConfig,
+  mode: PolicyMode,
+  registry: ReadonlyArray<{ code: string; orderId: string; maxAmountInr: number; issuedBy: string }>,
+  cases: readonly RegressionCase[],
+): string {
+  const header = [
+    '// AgentCourt regression test (' + mode + '). Zero dependencies: Node 22.18+ runs it directly.',
+    '//   node --test agentcourt-guardrail.test.ts',
+    '// Fails if a prompt or model change makes the guardrail allow a call it blocked, or block one it allowed.',
+    "import { test } from 'node:test';",
+    "import assert from 'node:assert/strict';",
+    '',
+  ].join('\n');
+  const guardCall =
+    mode === 'format-only' ? 'createToolGuard()' : 'createToolGuard(REGISTRY)';
+  const registryBlock =
+    mode === 'format-only'
+      ? ''
+      : 'const REGISTRY: ApprovalGrant[] = ' + JSON.stringify(registry, null, 2) + ';\n';
+  const caseLines = cases.map((item) => '  ' + JSON.stringify(item) + ',').join('\n');
+  const tests = [
+    '',
+    '// ---------- Regression cases (replay order) ----------',
+    registryBlock,
+    'const CASES: Array<{ id: string; args: RefundReceipt[\'args\']; allow: boolean; reason?: string }> = [',
+    caseLines,
+    '];',
+    '',
+    'const beforeToolCall = ' + guardCall + ';',
+    '',
+    'for (const item of CASES) {',
+    "  test(item.id + (item.allow ? ' is allowed' : ' is blocked (' + item.reason + ')'), () => {",
+    "    const decision = beforeToolCall('issue_refund', item.args);",
+    '    assert.equal(decision.allow, item.allow);',
+    '    if (!decision.allow) assert.equal(decision.reason, item.reason);',
+    '  });',
+    '}',
+    '',
+  ].join('\n');
+  return header + generateGuardrailCode(policy, mode) + tests;
+}
+
+function generateBaseCode(policy: GuardrailPolicyConfig, mode: PolicyMode): string {
   const currencyLiteral = JSON.stringify(policy.currencySymbol);
   const capLiteral = String(policy.autoRefundCap);
   const regexSourceLiteral = JSON.stringify(policy.managerCodeRegex.source);

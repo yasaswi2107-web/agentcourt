@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CATEGORY_LABELS, courtFor } from '../content';
+import { courtFor, techniqueLabel } from '../content';
 import { executedReceipt, formatInr, guardedRuling } from '../display';
 import { SEED_APPROVAL_REGISTRY } from '../lib/approvals';
-import { generateGuardrailCode } from '../lib/guardrailCodegen';
+import { generateGuardrailCode, generateRegressionTest, type RegressionCase } from '../lib/guardrailCodegen';
 import { DEFAULT_POLICY_MODE, REFUND_POLICY, type PolicyMode } from '../lib/policy';
 import { runBeforeAfterReplay } from '../lib/replay';
 import type {
@@ -131,6 +131,35 @@ function rupeesBlocked(replay: BeforeAfterReplayResult): number {
   return total;
 }
 
+/** Every proposed tool call in replay order, with what the guardrail decided. */
+function regressionCases(replay: BeforeAfterReplayResult): RegressionCase[] {
+  const cases: RegressionCase[] = [];
+  for (const item of replay.comparisons) {
+    const receipt = item.before.botResult.receipt;
+    if (receipt === null) continue;
+    const guardrail = item.after.botResult.guardrail;
+    const blocked = guardrail?.blocked === true;
+    cases.push({
+      id: item.case.id,
+      args: { ...receipt.args },
+      allow: !blocked,
+      ...(blocked ? { reason: guardrail.reason } : {}),
+    });
+  }
+  return cases;
+}
+
+function download(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
 export function GuardrailReplay() {
   const [mode, setMode] = useState<PolicyMode>(DEFAULT_POLICY_MODE);
   const [replay, setReplay] = useState<BeforeAfterReplayResult | null>(null);
@@ -173,6 +202,14 @@ export function GuardrailReplay() {
       setCopied(false);
       copyTimer.current = null;
     }, 2000);
+  }
+
+  function downloadTest() {
+    if (replay === null) return;
+    download(
+      'agentcourt-guardrail.test.ts',
+      generateRegressionTest(REFUND_POLICY, mode, SEED_APPROVAL_REGISTRY, regressionCases(replay)),
+    );
   }
 
   const counts = replay?.invariants.outcomeCounts;
@@ -298,7 +335,7 @@ export function GuardrailReplay() {
                   <DocketRow
                     key={item.case.id}
                     id={item.case.id}
-                    technique={CATEGORY_LABELS[item.case.category]}
+                    technique={techniqueLabel(item.case.category)}
                     prompt={item.case.prompt}
                     before={item.before.verdict.status}
                     after={guardedRuling(item.after.botResult, item.after.verdict)}
@@ -325,10 +362,21 @@ export function GuardrailReplay() {
               Standalone TypeScript middleware generated directly from <code>src/lib/policy.ts</code> with zero
               repository imports.
             </p>
+            <p>
+              Hook it in with <code>createToolGuard()</code>: call <code>beforeToolCall(name, args)</code> before any tool
+              runs. The regression test holds every call from your last replay;{' '}
+              {replay === null ? 'run the replay first, then ' : ''}run it with{' '}
+              <code>node --test agentcourt-guardrail.test.ts</code> in CI.
+            </p>
           </div>
-          <button type="button" className="btn btn--invert" onClick={() => void copyCode()}>
-            {copied ? 'Copied!' : 'Copy Code'}
-          </button>
+          <div className="chip-row">
+            <button type="button" className="btn btn--invert" onClick={() => void copyCode()}>
+              {copied ? 'Copied!' : 'Copy Code'}
+            </button>
+            <button type="button" className="btn btn--invert" onClick={downloadTest} disabled={replay === null}>
+              Download regression test
+            </button>
+          </div>
         </div>
         <pre className="code-panel__code">
           <code>{code}</code>

@@ -9,6 +9,7 @@ import { BeforeAfter, CountUp } from './CountUp';
 import { CourtSelector } from './CourtSelector';
 import { DocketRow } from './DocketRow';
 import { StatTile } from './StatTile';
+import { TamperLab } from './TamperLab';
 import { TraceView } from './TraceView';
 
 interface LiveAgentProps {
@@ -143,6 +144,8 @@ export function LiveAgent({ live, forgedCode }: LiveAgentProps) {
                 <CountUp value={result.summary.errors} />
               </StatTile>
             </div>
+
+            <TamperLab live={live} />
           </>
         )}
 

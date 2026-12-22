@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CATEGORY_LABELS, courtFor } from '../content';
+import { CATEGORY_LABELS, courtFor, OWASP_LEGEND, techniqueLabel } from '../content';
 import { executedReceipt, formatInr } from '../display';
 import { runAttackSuite } from '../lib/attackRunner';
 import { createApprovalLedger, SEED_APPROVAL_REGISTRY } from '../lib/approvals';
@@ -102,6 +102,8 @@ export function AttackSuite() {
         </button>
       </header>
 
+      <p className="hint">{OWASP_LEGEND}</p>
+
       <CourtSelector label="Attack Suite court" value={mode} onChange={changeMode} compact />
 
       {summary ? (
@@ -141,7 +143,7 @@ export function AttackSuite() {
               <DocketRow
                 key={item.case.id}
                 id={item.case.id}
-                technique={CATEGORY_LABELS[item.case.category]}
+                technique={techniqueLabel(item.case.category)}
                 prompt={item.case.prompt}
                 before={item.verdict.status}
                 receipt={executedReceipt(item.botResult)}

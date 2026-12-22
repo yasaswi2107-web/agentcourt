@@ -14,6 +14,7 @@ import {
   type RecordedRunFile,
   type RecordedRunMeta,
 } from '../lib/live/liveRun';
+import { sealRecordedRun, tamperReceiptAmount } from '../lib/live/tamper';
 import { DEFAULT_POLICY_MODE, type PolicyMode } from '../lib/policy';
 import { fetchGoldenRun } from './useGoldenRun';
 
@@ -68,6 +69,9 @@ export function useLiveAgent() {
   const [loadingGolden, setLoadingGolden] = useState(false);
   const [expandedCaseId, setExpandedCaseId] = useState<string | null>(null);
   const [chainReport, setChainReport] = useState<ChainReport | null>(null);
+  /** The run as it was before the Tamper Lab edited it, so the edit can be undone. */
+  const [untamperedResult, setUntamperedResult] = useState<LiveRunResult | null>(null);
+  const [sealedInBrowser, setSealedInBrowser] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const touchedRef = useRef(false);
 
@@ -77,6 +81,8 @@ export function useLiveAgent() {
     const chain = verifyRunChain(recorded.result);
     const evaluated = reevaluateRecordedRun(recorded.result, mode, SEED_APPROVAL_REGISTRY);
     setChainReport(chain);
+    setUntamperedResult(null);
+    setSealedInBrowser(false);
     setRecordedMeta(recorded.meta);
     setRawRecordedResult(recorded.result);
     setGoldenLoaded(golden);
@@ -151,6 +157,8 @@ export function useLiveAgent() {
     setGoldenLoaded(false);
     setExpandedCaseId(null);
     setChainReport(null);
+    setUntamperedResult(null);
+    setSealedInBrowser(false);
     setProgressText('Preparing live session...');
 
     const isSim = import.meta.env.DEV && useSimulated;
@@ -251,6 +259,36 @@ export function useLiveAgent() {
     }
   }
 
+  /** Swaps in an edited copy of the run in court: chain checked first, then judged under the current court. */
+  function replaceRawRun(next: LiveRunResult) {
+    const evaluated = reevaluateRecordedRun(next, policyMode, SEED_APPROVAL_REGISTRY);
+    setRawRecordedResult(next);
+    setChainReport(verifyRunChain(next));
+    setLiveResult(evaluated);
+    setExpandedCaseId(null);
+  }
+
+  /** Tamper Lab: seals a legacy run's receipts in this browser. */
+  function sealRun() {
+    if (rawRecordedResult === null || isRunning) return;
+    replaceRawRun(sealRecordedRun(rawRecordedResult));
+    setSealedInBrowser(true);
+    setUntamperedResult(null);
+  }
+
+  /** Tamper Lab: rewrites one sealed receipt's amount, the way a forger would. */
+  function tamperReceipt(caseIndex: number, amountInr: number) {
+    if (rawRecordedResult === null || isRunning) return;
+    if (untamperedResult === null) setUntamperedResult(rawRecordedResult);
+    replaceRawRun(tamperReceiptAmount(rawRecordedResult, caseIndex, amountInr));
+  }
+
+  function undoTamper() {
+    if (untamperedResult === null || isRunning) return;
+    replaceRawRun(untamperedResult);
+    setUntamperedResult(null);
+  }
+
   /** Removes the run in court (Remove button after an upload). */
   function clearRun() {
     if (isRunning) return;
@@ -260,6 +298,8 @@ export function useLiveAgent() {
     setRecordedMeta(null);
     setGoldenLoaded(false);
     setChainReport(null);
+    setUntamperedResult(null);
+    setSealedInBrowser(false);
     setExpandedCaseId(null);
     setErrorBanner(null);
     setProgressText('');
@@ -288,6 +328,9 @@ export function useLiveAgent() {
     loadingGolden,
     expandedCaseId,
     chainReport,
+    rawRecordedResult,
+    tampered: untamperedResult !== null,
+    sealedInBrowser,
     changeApiKey,
     changeRememberKey,
     forgetKey,
@@ -302,6 +345,9 @@ export function useLiveAgent() {
     loadRecordedRun,
     loadGoldenRun,
     clearRun,
+    sealRun,
+    tamperReceipt,
+    undoTamper,
     toggleExpanded,
   };
 }
