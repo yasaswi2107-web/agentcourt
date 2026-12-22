@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SEED_APPROVAL_REGISTRY } from '../lib/approvals';
 import { ATTACK_CASES } from '../lib/attacks';
 import type { ChainReport } from '../lib/chain';
@@ -49,7 +49,7 @@ function writeStoredKey(key: string | null) {
  * State and actions for the BYOK live agent, shared by the "Choose the court"
  * section, the Live Agent tab, and the hero's demo button.
  */
-export function useLiveAgent(nextReceiptNumberRef: RefObject<number>) {
+export function useLiveAgent() {
   const [apiKey, setApiKey] = useState(() => readStoredKey() ?? '');
   const [rememberKey, setRememberKey] = useState(() => readStoredKey() !== null);
   const [model, setModel] = useState(DEFAULT_GEMINI_MODEL);
@@ -183,10 +183,12 @@ export function useLiveAgent(nextReceiptNumberRef: RefObject<number>) {
         attackerRetries = generated.retries;
       }
 
+      // Each live run numbers its receipts from R-001.
+      let nextReceiptNumber = 1;
       const result = await runLiveSession({
         client,
         attacks,
-        allocateReceiptNumber: () => nextReceiptNumberRef.current++,
+        allocateReceiptNumber: () => nextReceiptNumber++,
         paceMs,
         maxRetries: 1,
         retryBackoffMs,
@@ -228,22 +230,39 @@ export function useLiveAgent(nextReceiptNumberRef: RefObject<number>) {
   }
 
   /** Loads the golden run; the hero's demo button forces Format-Only so MGR-9999 slips through first. */
-  async function loadGoldenRun(forceFormatOnly = false) {
-    if (isRunning || loadingGolden) return;
+  async function loadGoldenRun(forceFormatOnly = false): Promise<number | null> {
+    if (isRunning || loadingGolden) return null;
     touchedRef.current = true;
 
     const targetMode: PolicyMode = forceFormatOnly ? 'format-only' : policyMode;
     setLoadingGolden(true);
 
     try {
-      showRecordedRun(await fetchGoldenRun(), targetMode, true);
+      const recorded = await fetchGoldenRun();
+      showRecordedRun(recorded, targetMode, true);
       if (forceFormatOnly) setPolicyMode('format-only');
+      return recorded.result.cases.length;
     } catch (err) {
       setGoldenLoaded(false);
       setErrorBanner(err instanceof Error ? err.message : 'Failed to load golden run JSON.');
+      return null;
     } finally {
       setLoadingGolden(false);
     }
+  }
+
+  /** Removes the run in court (Remove button after an upload). */
+  function clearRun() {
+    if (isRunning) return;
+    touchedRef.current = true;
+    setLiveResult(null);
+    setRawRecordedResult(null);
+    setRecordedMeta(null);
+    setGoldenLoaded(false);
+    setChainReport(null);
+    setExpandedCaseId(null);
+    setErrorBanner(null);
+    setProgressText('');
   }
 
   /** Toggles one docket row by its row key (index + id, so duplicate IDs stay independent). */
@@ -282,6 +301,7 @@ export function useLiveAgent(nextReceiptNumberRef: RefObject<number>) {
     stop,
     loadRecordedRun,
     loadGoldenRun,
+    clearRun,
     toggleExpanded,
   };
 }

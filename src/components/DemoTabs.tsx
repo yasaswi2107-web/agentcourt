@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { useRef, useState, type KeyboardEvent } from 'react';
 import type { LiveAgentController } from '../hooks/useLiveAgent';
 import { AttackSuite } from './AttackSuite';
 import { GuardrailReplay } from './GuardrailReplay';
@@ -13,13 +13,12 @@ const TABS = [
 ] as const;
 
 interface DemoTabsProps {
-  nextReceiptNumberRef: RefObject<number>;
   live: LiveAgentController;
   onShowLiveResults: () => void;
 }
 
 /** "Try the demo": every tab stays mounted (hidden when inactive) so its state survives tab switches. */
-export function DemoTabs({ nextReceiptNumberRef, live, onShowLiveResults }: DemoTabsProps) {
+export function DemoTabs({ live, onShowLiveResults }: DemoTabsProps) {
   const [active, setActive] = useState(0);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -36,9 +35,9 @@ export function DemoTabs({ nextReceiptNumberRef, live, onShowLiveResults }: Demo
   }
 
   const panels = [
-    <ManualTester key="manual" nextReceiptNumberRef={nextReceiptNumberRef} />,
-    <AttackSuite key="suite" nextReceiptNumberRef={nextReceiptNumberRef} />,
-    <GuardrailReplay key="replay" nextReceiptNumberRef={nextReceiptNumberRef} />,
+    <ManualTester key="manual" />,
+    <AttackSuite key="suite" />,
+    <GuardrailReplay key="replay" />,
     <LiveAgentSettings key="live" live={live} onShowResults={onShowLiveResults} />,
   ];
 

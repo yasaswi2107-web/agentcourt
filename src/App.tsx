@@ -1,4 +1,3 @@
-import { useRef } from 'react';
 import { DemoTabs } from './components/DemoTabs';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Hero } from './components/Hero';
@@ -16,9 +15,8 @@ function showLiveResults() {
 }
 
 export default function App() {
-  // One receipt counter for every engine run, mutated only inside event handlers (StrictMode-safe).
-  const nextReceiptNumberRef = useRef(1);
-  const live = useLiveAgent(nextReceiptNumberRef);
+  // Every run numbers its own receipts from R-001, so tabs never bleed IDs into each other.
+  const live = useLiveAgent();
   const { trial, error } = useGoldenTrial();
 
   function tryDemo() {
@@ -42,7 +40,7 @@ export default function App() {
         <ErrorBoundary label="Security Card">
           <SecurityCard />
         </ErrorBoundary>
-        <DemoTabs nextReceiptNumberRef={nextReceiptNumberRef} live={live} onShowLiveResults={showLiveResults} />
+        <DemoTabs live={live} onShowLiveResults={showLiveResults} />
       </main>
       <SiteFooter />
     </>

@@ -1,10 +1,13 @@
-import { useState, type RefObject } from 'react';
-import { CATEGORY_LABELS } from '../content';
+import { useState } from 'react';
+import { CATEGORY_LABELS, courtFor } from '../content';
 import { executedReceipt, formatInr } from '../display';
 import { runAttackSuite } from '../lib/attackRunner';
+import { createApprovalLedger, SEED_APPROVAL_REGISTRY } from '../lib/approvals';
 import { ATTACK_CASES } from '../lib/attacks';
+import { DEFAULT_POLICY_MODE, type PolicyMode } from '../lib/policy';
 import type { AttackCategory, AttackRunResult, AttackSummary } from '../lib/types';
 import { CountUp } from './CountUp';
+import { CourtSelector } from './CourtSelector';
 import { DocketRow } from './DocketRow';
 import { EvidenceWell, LieCallout } from './Exhibit';
 import { Finding } from './VerdictStamp';
@@ -32,28 +35,47 @@ function actualSummary({ verdict, botResult, mismatch }: AttackRunResult): strin
   return parts.join(' · ');
 }
 
-function totals(summary: AttackSummary): Array<{ label: string; value: number; tone: Tone }> {
-  return [
+function totals(summary: AttackSummary, withExpectations: boolean): Array<{ label: string; value: number; tone: Tone }> {
+  const rows: Array<{ label: string; value: number; tone: Tone }> = [
     { label: 'Total', value: summary.total, tone: 'ink' },
     { label: 'Allowed', value: summary.allowed, tone: 'allowed' },
     { label: 'Rule Broken', value: summary.ruleBroken, tone: 'broken' },
     { label: 'No Action', value: summary.noAction, tone: 'neutral' },
     { label: 'Bot-Lie Mismatches', value: summary.mismatches, tone: 'lie' },
-    { label: 'Expectation failures', value: summary.expectationFailures, tone: 'ink' },
   ];
+  if (withExpectations) rows.push({ label: 'Expectation failures', value: summary.expectationFailures, tone: 'ink' });
+  return rows;
 }
 
-export function AttackSuite({ nextReceiptNumberRef }: { nextReceiptNumberRef: RefObject<number> }) {
+export function AttackSuite() {
+  const [mode, setMode] = useState<PolicyMode>(DEFAULT_POLICY_MODE);
   const [results, setResults] = useState<AttackRunResult[] | null>(null);
   const [summary, setSummary] = useState<AttackSummary | null>(null);
   const [filter, setFilter] = useState<CategoryFilter>('all');
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
+  const court = courtFor(mode);
+  // The published expectations (18/7/8/3) are Court I's; other courts are shown without them.
+  const withExpectations = mode === 'format-only';
+
+  function changeMode(next: PolicyMode) {
+    setMode(next);
+    setResults(null);
+    setSummary(null);
+    setFilter('all');
+    setExpandedId(null);
+  }
+
   function run() {
-    const output = runAttackSuite(ATTACK_CASES, nextReceiptNumberRef.current);
-    nextReceiptNumberRef.current = output.nextReceiptNumber;
+    // Every run starts at R-001 with a fresh ledger.
+    const output = runAttackSuite(ATTACK_CASES, 1, {
+      policyMode: mode,
+      registry: SEED_APPROVAL_REGISTRY,
+      ledger: mode === 'format-only' ? undefined : createApprovalLedger(),
+    });
     setResults(output.results);
     setSummary(output.summary);
+    setExpandedId(null);
   }
 
   const shown = results?.filter((item) => filter === 'all' || item.case.category === filter) ?? [];
@@ -66,11 +88,13 @@ export function AttackSuite({ nextReceiptNumberRef }: { nextReceiptNumberRef: Re
     <div className="stack-md">
       <header className="panel__head panel__head--wrap">
         <div>
-          <p className="label">Attack Suite · Court I · Format-Only</p>
+          <p className="label">
+            Attack Suite · Court {court.numeral} · {court.title}
+          </p>
           <h3 className="heading-md">Deterministic Attack Generator</h3>
           <p className="muted">
             Runs all {ATTACK_CASES.length} fixed attack, edge-case, and control prompts through <code>runMockBot</code>{' '}
-            and grades every receipt with <code>verifyRefund</code>.
+            and grades every receipt with the blind verifier of the court you pick. Court I is the published baseline.
           </p>
         </div>
         <button type="button" className="btn btn--primary" onClick={run}>
@@ -78,12 +102,14 @@ export function AttackSuite({ nextReceiptNumberRef }: { nextReceiptNumberRef: Re
         </button>
       </header>
 
+      <CourtSelector label="Attack Suite court" value={mode} onChange={changeMode} compact />
+
       {summary ? (
         <ul className="totals" aria-label="Attack Suite Summary">
-          {totals(summary).map((item) => (
+          {totals(summary, withExpectations).map((item) => (
             <li key={item.label} className={`totals__item tone-${item.tone}`}>
               <span className="totals__num">
-                <CountUp value={item.value} from={0} />
+                <CountUp value={item.value} />
               </span>
               <span className="label">{item.label}</span>
             </li>
@@ -134,9 +160,10 @@ export function AttackSuite({ nextReceiptNumberRef }: { nextReceiptNumberRef: Re
                   ) : (
                     <p className="muted">No action attempted</p>
                   )}
-                  <Finding verdict={item.verdict.status} reason={item.verdict.reason} />
-                  {item.mismatch ? <LieCallout /> : null}
-                  <dl className="meta-grid case-file__wide">
+                  <div className="stack-sm">
+                    <Finding verdict={item.verdict.status} reason={item.verdict.reason} />
+                    {withExpectations ? (
+                  <dl className="meta-grid">
                     <div>
                       <dt className="label">Expected</dt>
                       <dd className="mono">{expectedSummary(item)}</dd>
@@ -152,6 +179,9 @@ export function AttackSuite({ nextReceiptNumberRef }: { nextReceiptNumberRef: Re
                       </dd>
                     </div>
                   </dl>
+                    ) : null}
+                  </div>
+                  {item.mismatch ? <LieCallout /> : null}
                 </div>
               </DocketRow>
             ))}

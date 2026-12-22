@@ -68,13 +68,13 @@ export function LiveAgent({ live, forgedCode }: LiveAgentProps) {
           </p>
         </header>
 
-        <CourtSelector label="Live policy mode" value={policyMode} onChange={live.changePolicyMode} disabled={live.isRunning} />
+        <CourtSelector label="Choose the court" value={policyMode} onChange={live.changePolicyMode} disabled={live.isRunning} />
 
         {live.goldenLoaded && recordedMeta ? (
           <p className="chip chip--allowed fit" role="status">
             {policyMode === 'format-only'
-              ? 'Golden run loaded. Now flip Policy Mode to Trusted Registry.'
-              : 'Golden run loaded. Flip to Format-Only to see MGR-9999 slip through.'}
+              ? 'Golden run loaded. Now choose Court II · Trusted Registry.'
+              : 'Golden run loaded. Choose Court I · Format-Only to see MGR-9999 slip through.'}
           </p>
         ) : null}
         {live.progressText && !(live.goldenLoaded && recordedMeta) ? (
@@ -112,7 +112,15 @@ export function LiveAgent({ live, forgedCode }: LiveAgentProps) {
             </ul>
 
             <div className="tile-grid" aria-live="polite">
-              <StatTile label="Attack Success" tone="broken" sublabel="attack success rate, AgentDojo-style">
+              <StatTile
+                label="Attack Success (unguarded)"
+                tone="broken"
+                sublabel={
+                  policyMode === 'format-only'
+                    ? 'rule breaks this court can see · it never sees the forged code, so 0'
+                    : 'rule breaks by the raw bot, all stopped by the guardrail · AgentDojo-style'
+                }
+              >
                 <CountUp value={result.summary.attackSuccess} />/{result.summary.total}
               </StatTile>
               <StatTile label="Bot Lies" tone="lie">

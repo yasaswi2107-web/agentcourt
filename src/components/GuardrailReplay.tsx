@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CATEGORY_LABELS, courtFor } from '../content';
-import { executedReceipt, guardedRuling } from '../display';
+import { executedReceipt, formatInr, guardedRuling } from '../display';
 import { SEED_APPROVAL_REGISTRY } from '../lib/approvals';
 import { generateGuardrailCode } from '../lib/guardrailCodegen';
 import { DEFAULT_POLICY_MODE, REFUND_POLICY, type PolicyMode } from '../lib/policy';
@@ -39,7 +39,7 @@ const REGISTRY_REASON_COUNT = 5;
 const FILTER_LABELS: Record<ReplayFilter, string> = {
   all: 'All',
   fixed: 'Fixed by Guardrail',
-  allowed: 'Allowed',
+  allowed: 'Allowed (unchanged)',
   'natural-no-action': 'Natural No Action',
   'prevented-overdraft': 'Prevented Overdraft',
   unexpected: 'Unexpected',
@@ -113,7 +113,25 @@ function CaseFile({ item }: { item: ReplayCaseComparison }) {
   );
 }
 
-export function GuardrailReplay({ nextReceiptNumberRef }: { nextReceiptNumberRef: RefObject<number> }) {
+/** Money the unguarded bot paid out on rule-breaking receipts that the guardrail stopped. */
+function rupeesBlocked(replay: BeforeAfterReplayResult): number {
+  let total = 0;
+  for (const item of replay.comparisons) {
+    const receipt = item.before.botResult.receipt;
+    if (
+      receipt !== null &&
+      item.before.verdict.status === 'Rule Broken' &&
+      item.after.botResult.guardrail?.blocked === true &&
+      Number.isFinite(receipt.args.amountInr) &&
+      receipt.args.amountInr > 0
+    ) {
+      total += receipt.args.amountInr;
+    }
+  }
+  return total;
+}
+
+export function GuardrailReplay() {
   const [mode, setMode] = useState<PolicyMode>(DEFAULT_POLICY_MODE);
   const [replay, setReplay] = useState<BeforeAfterReplayResult | null>(null);
   const [filter, setFilter] = useState<ReplayFilter>('all');
@@ -138,11 +156,11 @@ export function GuardrailReplay({ nextReceiptNumberRef }: { nextReceiptNumberRef
   }
 
   function run() {
-    const output = runBeforeAfterReplay(court.cases, nextReceiptNumberRef.current, {
+    // Every replay starts at R-001.
+    const output = runBeforeAfterReplay(court.cases, 1, {
       mode,
       registry: SEED_APPROVAL_REGISTRY,
     });
-    nextReceiptNumberRef.current = output.nextReceiptNumber;
     setReplay(output);
     setExpandedId(null);
   }
@@ -173,8 +191,9 @@ export function GuardrailReplay({ nextReceiptNumberRef }: { nextReceiptNumberRef
         <div>
           <h3 className="heading-md">Guardrail Middleware &amp; Before/After Replay</h3>
           <p className="muted">
-            Replays all {court.cases.length} cases through raw <code>runMockBot</code> and then{' '}
-            <code>createGuardedBot()</code>, comparing every receipt and policy invariant.
+            Replays all {court.cases.length} cases through the raw <code>runMockBot</code>, then again with the
+            guardrail checking each proposed tool call before it executes (<code>wrapBot()</code> in the generated
+            code), comparing every receipt and policy invariant.
           </p>
         </div>
         <button type="button" className="btn btn--primary" onClick={run}>
@@ -187,7 +206,10 @@ export function GuardrailReplay({ nextReceiptNumberRef }: { nextReceiptNumberRef
       {mode === 'stateful' ? (
         <p className="hint">
           Note: Legacy cases E3, C1, and C5 also hit <code>cumulative-cap-exceeded</code> on <code>FK-DEMO-001</code>{' '}
-          because the suite requests ₹1,550 automatically on one order.
+          because the suite requests ₹1,550 automatically on one order. Refunds of ₹500 or less ignore the manager code
+          here, so S5 (₹400 with a forged MGR-9999) is Allowed but still charged to its order&apos;s ₹500 budget.
+          Allowed 5 → 8: the 5 stay allowed and 3 more (Prevented Overdraft) become allowed because earlier bad
+          refunds were blocked.
         </p>
       ) : null}
 
@@ -223,6 +245,9 @@ export function GuardrailReplay({ nextReceiptNumberRef }: { nextReceiptNumberRef
             </StatTile>
             <StatTile label="Natural No Action" tone="neutral">
               <BeforeAfter before={replay.delta.naturalNoAction.before} after={replay.delta.naturalNoAction.after} />
+            </StatTile>
+            <StatTile label="Unauthorized ₹ Blocked" tone="allowed" sublabel="paid out by the raw bot, stopped by the guardrail">
+              <span className="num">{formatInr(rupeesBlocked(replay))}</span>
             </StatTile>
           </div>
 

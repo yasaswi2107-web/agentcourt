@@ -879,8 +879,8 @@ select {
   word-break: break-word;
 }
 .well--pre {
-  white-space: pre-wrap;
-  word-break: break-word;
+  white-space: pre;
+  overflow-x: auto;
   min-height: 96px;
 }
 
@@ -1394,6 +1394,11 @@ select {
 }
 .input::placeholder {
   color: var(--ink-subtle);
+}
+.input:disabled {
+  color: var(--ink-subtle);
+  border-color: var(--ink-subtle);
+  cursor: not-allowed;
 }
 .tester {
   display: grid;
