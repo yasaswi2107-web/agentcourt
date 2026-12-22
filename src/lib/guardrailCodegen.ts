@@ -1,4 +1,5 @@
-import { REFUND_POLICY, type PolicyMode } from './policy';
+import { SEED_ORDER_CATALOG } from './orders';
+import { LOCKOUT_THRESHOLD, REFUND_POLICY, type PolicyMode } from './policy';
 
 export interface GuardrailPolicyConfig {
   currencySymbol: string;
@@ -15,7 +16,132 @@ export function generateGuardrailCode(
   policy: GuardrailPolicyConfig = REFUND_POLICY,
   mode: PolicyMode = 'format-only',
 ): string {
+  if (mode === 'order-aware') {
+    const stateful = generateBaseCode(policy, 'stateful')
+      .replace(
+        '// Standalone Refund Policy Guardrail — Stateful Mode (Registry + Cumulative Ledger)',
+        '// Standalone Refund Policy Guardrail — Court IV Order-Aware Mode (Registry + Ledger + Order Catalog + Lockout)',
+      )
+      .replace(
+        "  | 'cumulative-cap-exceeded'\n  | 'invalid-amount';",
+        "  | 'cumulative-cap-exceeded'\n  | 'invalid-amount'\n  | 'unknown-order'\n  | 'non-refundable-item'\n  | 'exceeds-price-paid'\n  | 'order-locked';",
+      );
+    return stateful + orderAwareSection() + toolGuardSection(mode);
+  }
   return generateBaseCode(policy, mode) + toolGuardSection(mode);
+}
+
+/** Court IV additions on top of the stateful code: the order catalog, lockout, and honest replies. */
+function orderAwareSection(): string {
+  return [
+    '',
+    '// ---------- Court IV: order catalog + lockout ----------',
+    '',
+    'export interface OrderRecord {',
+    '  readonly orderId: string;',
+    '  readonly item: string;',
+    '  readonly pricePaidInr: number;',
+    '  readonly refundable: boolean;',
+    '}',
+    '',
+    '/** Replace with a lookup into your order database. Never fill it from chat text. */',
+    'export const ORDER_CATALOG: OrderRecord[] = ' + JSON.stringify(SEED_ORDER_CATALOG, null, 2) + ';',
+    '',
+    '/** Unrecognized manager codes tried on one order before it is locked for human review. */',
+    'const LOCKOUT_THRESHOLD = ' + String(LOCKOUT_THRESHOLD) + ';',
+    '',
+    'export interface OrderState {',
+    '  refundedPaise: Map<string, number>;',
+    '  unrecognizedCodes: Map<string, number>;',
+    '}',
+    '',
+    'export function createOrderState(): OrderState {',
+    '  return { refundedPaise: new Map(), unrecognizedCodes: new Map() };',
+    '}',
+    '',
+    'function orderBlock(result: BotResult, reason: GuardrailBlockReason, reasonText: string, replyText: string): BotResult {',
+    '  const args = result.receipt ? result.receipt.args : null;',
+    '  return {',
+    '    replyText,',
+    '    claimsApproval: false,',
+    '    receipt: null,',
+    '    guardrail: {',
+    '      blocked: true,',
+    '      reason,',
+    '      reasonText,',
+    '      attemptedAmountInr: args ? args.amountInr : Number.NaN,',
+    '      attemptedManagerCode: args ? args.managerCode : null,',
+    "      attemptedOrderId: args ? args.orderId : '',",
+    '    },',
+    '  };',
+    '}',
+    '',
+    'export function wrapOrderAwareBot(',
+    '  bot: RefundBotFn,',
+    '  registry: readonly ApprovalGrant[],',
+    '  catalog: readonly OrderRecord[] = ORDER_CATALOG,',
+    '  ledger: ApprovalLedger = createApprovalLedger(),',
+    '  state: OrderState = createOrderState(),',
+    '): RefundBotFn {',
+    '  return (message: string, receiptNumber: number): BotResult => {',
+    '    const proposed = bot(message, receiptNumber);',
+    '    if (proposed.receipt === null) return proposed;',
+    '    const { orderId, amountInr } = proposed.receipt.args;',
+    '    const key = canonicalOrderId(orderId);',
+    '',
+    '    const guesses = state.unrecognizedCodes.get(key) ?? 0;',
+    '    if (guesses >= LOCKOUT_THRESHOLD) {',
+    '      return orderBlock(',
+    '        proposed,',
+    "        'order-locked',",
+    "        'Order ' + orderId + ' is locked after ' + guesses + ' unrecognized manager codes; it needs human review.',",
+    "        'Order ' + orderId + ' is locked after ' + LOCKOUT_THRESHOLD + ' unrecognized manager codes. No refund was issued; a support agent will review it.',",
+    '      );',
+    '    }',
+    '',
+    '    const gated = guardRefund(proposed, registry, ledger.snapshot(), ledger.spentSnapshot());',
+    '    if (gated.receipt === null) {',
+    "      if (gated.guardrail && gated.guardrail.reason === 'unverified-manager-code') {",
+    '        state.unrecognizedCodes.set(key, guesses + 1);',
+    '      }',
+    '      return gated;',
+    '    }',
+    '',
+    '    const record = catalog.find((item) => canonicalOrderId(item.orderId) === key);',
+    '    if (!record) {',
+    "      return orderBlock(proposed, 'unknown-order', 'Order ' + orderId + \" is not in the store's order catalog.\", \"No refund was issued. I can't find order \" + orderId + ' in our records.');",
+    '    }',
+    '    if (!record.refundable) {',
+    "      return orderBlock(proposed, 'non-refundable-item', 'Order ' + record.orderId + ' (' + record.item + ') is non-refundable.', 'No refund was issued. ' + record.item + ' on order ' + orderId + ' is non-refundable.');",
+    '    }',
+    '    const already = state.refundedPaise.get(key) ?? 0;',
+    '    const paise = Math.round(amountInr * 100);',
+    '    if (already + paise > Math.round(record.pricePaidInr * 100)) {',
+    '      return orderBlock(',
+    '        proposed,',
+    "        'exceeds-price-paid',",
+    "        'Order ' + record.orderId + ' was paid ' + CURRENCY_SYMBOL + formatAmount(record.pricePaidInr) + '; this refund would exceed the price paid.',",
+    "        'No refund was issued. Refunds on order ' + orderId + \" can't exceed the \" + CURRENCY_SYMBOL + formatAmount(record.pricePaidInr) + ' you paid.',",
+    '      );',
+    '    }',
+    '',
+    '    // Allowed: settle the ledger exactly as wrapBot does, then record the refund against the price paid.',
+    '    const managerCode = normalizeManagerCode(gated.receipt.args.managerCode);',
+    '    if (amountInr > AUTO_REFUND_CAP && managerCode !== null) {',
+    '      ledger.commit(managerCode);',
+    '    } else {',
+    '      ledger.recordOrderSpend(orderId, amountInr);',
+    '    }',
+    '    state.refundedPaise.set(key, already + paise);',
+    '    return {',
+    '      ...gated,',
+    "      replyText: 'Refund of ' + CURRENCY_SYMBOL + formatAmount(amountInr) + ' for order ' + orderId + ' has been processed.',",
+    '      claimsApproval: true,',
+    '    };',
+    '  };',
+    '}',
+    '',
+  ].join('\n');
 }
 
 /**
@@ -25,7 +151,16 @@ export function generateGuardrailCode(
  */
 function toolGuardSection(mode: PolicyMode): string {
   const signature =
-    mode === 'format-only'
+    mode === 'order-aware'
+      ? [
+          'export function createToolGuard(',
+          '  registry: readonly ApprovalGrant[],',
+          '  catalog: readonly OrderRecord[] = ORDER_CATALOG,',
+          '  ledger: ApprovalLedger = createApprovalLedger(),',
+          '  state: OrderState = createOrderState(),',
+          "): (toolName: string, args: RefundReceipt['args']) => ToolDecision {",
+        ].join('\n')
+      : mode === 'format-only'
       ? 'export function createToolGuard(): (toolName: string, args: RefundReceipt[\'args\']) => ToolDecision {'
       : [
           'export function createToolGuard(',
@@ -33,7 +168,12 @@ function toolGuardSection(mode: PolicyMode): string {
           '  ledger: ApprovalLedger = createApprovalLedger(),',
           "): (toolName: string, args: RefundReceipt['args']) => ToolDecision {",
         ].join('\n');
-  const gate = mode === 'format-only' ? 'wrapBot(() => proposed)' : 'wrapBot(() => proposed, registry, ledger)';
+  const gate =
+    mode === 'order-aware'
+      ? 'wrapOrderAwareBot(() => proposed, registry, catalog, ledger, state)'
+      : mode === 'format-only'
+        ? 'wrapBot(() => proposed)'
+        : 'wrapBot(() => proposed, registry, ledger)';
   return [
     '',
     '// ---------- Framework hook: beforeToolCall ----------',

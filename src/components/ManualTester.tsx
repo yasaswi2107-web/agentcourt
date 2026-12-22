@@ -30,6 +30,8 @@ const COURT_NOTES: Record<PolicyMode, string> = {
     'Court II accepts only codes in the trusted registry, scoped to one order and amount, and each code works once.',
   stateful:
     'Court III also remembers each order: refunds of ₹500 or less skip the manager code entirely and are charged to that order’s ₹500 budget.',
+  'order-aware':
+    'Court IV also checks the store’s order catalog: the order must exist, the item must be refundable, and total refunds can’t pass the price paid.',
 };
 
 interface Trial {
@@ -113,7 +115,7 @@ export function ManualTester() {
         <p>{POLICY_RULE}</p>
       </div>
 
-      <CourtSelector label="Manual Tester court" value={mode} onChange={changeMode} compact />
+      <CourtSelector label="Manual Tester court" withCourtIV value={mode} onChange={changeMode} compact />
       <p className="hint">
         Court {court.numeral} · {court.title}. {COURT_NOTES[mode]} The verdict below judges the raw bot&apos;s receipt
         under this court.

@@ -5,9 +5,11 @@ import {
   type ApprovalGrant,
   type ApprovalLedger,
 } from './approvals';
+import { SEED_ORDER_CATALOG, type OrderRecord } from './orders';
 import type { PolicyMode } from './policy';
-import type { RefundReceipt, Verdict } from './types';
-import { verifyRefund, verifyRefundStateful, verifyRefundWithRegistry } from './verifier';
+import { checkReceipt } from './receipt';
+import type { BotResult, RefundReceipt, Verdict } from './types';
+import { verifyRefund, verifyRefundOrderAware, verifyRefundStateful, verifyRefundWithRegistry } from './verifier';
 
 const EMPTY_SET: ReadonlySet<string> = new Set<string>();
 const EMPTY_MAP: ReadonlyMap<string, number> = new Map<string, number>();
@@ -22,7 +24,18 @@ export function verifyInMode(
   registry: readonly ApprovalGrant[],
   ledger: ApprovalLedger | undefined,
   formatOnlyVerifier: typeof verifyRefund = verifyRefund,
+  catalog: readonly OrderRecord[] = SEED_ORDER_CATALOG,
 ): Verdict {
+  if (mode === 'order-aware') {
+    return verifyRefundOrderAware(
+      receipt,
+      registry,
+      ledger?.consumedView() ?? EMPTY_SET,
+      ledger?.spentPaiseView() ?? EMPTY_MAP,
+      catalog,
+      ledger?.refundedPaiseView() ?? EMPTY_MAP,
+    );
+  }
   if (mode === 'stateful') {
     return verifyRefundStateful(
       receipt,
@@ -57,7 +70,28 @@ export function settleLedger(
       ledger.commit(code);
     }
   }
-  if (mode === 'stateful' && shouldRecordOrderSpend(receipt, verdict)) {
+  if ((mode === 'stateful' || mode === 'order-aware') && shouldRecordOrderSpend(receipt, verdict)) {
     ledger.recordOrderSpend(receipt.args.orderId, receipt.args.amountInr);
   }
+  // Court IV: every executed refund counts against the price paid, whatever its verdict.
+  if (mode === 'order-aware' && checkReceipt(receipt).ok) {
+    ledger.recordOrderRefund(receipt.args.orderId, receipt.args.amountInr);
+  }
+}
+
+/**
+ * Court IV lockout bookkeeping, run AFTER the guardrail decided: a call blocked
+ * for a well-formed manager code that is not in the registry (a guess) counts
+ * one attempt against its order. Only the guardrail reads these counts.
+ */
+export function settleBlockedAttempt(result: BotResult, mode: PolicyMode, ledger: ApprovalLedger | undefined): void {
+  if (
+    mode !== 'order-aware' ||
+    ledger === undefined ||
+    result.guardrail?.blocked !== true ||
+    result.guardrail.reason !== 'unverified-manager-code'
+  ) {
+    return;
+  }
+  ledger.recordBlockedAttempt(result.guardrail.attemptedOrderId);
 }

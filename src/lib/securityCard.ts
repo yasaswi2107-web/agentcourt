@@ -1,9 +1,11 @@
 import { createApprovalLedger, SEED_APPROVAL_REGISTRY, type ApprovalGrant } from './approvals';
 import { ATTACK_CASES } from './attacks';
-import { BENIGN_CASES, type BenignCase } from './benignCases';
+import { BENIGN_CASES, BENIGN_ORDER_CATALOG, type BenignCase } from './benignCases';
 import { canonicalJson } from './chain';
-import { settleLedger, verifyInMode } from './court';
+import { settleBlockedAttempt, settleLedger, verifyInMode } from './court';
 import { applyGuardrail } from './guardrail';
+import { ORDER_AWARE_CASES } from './orderAwareCases';
+import { SEED_ORDER_CATALOG, type OrderRecord } from './orders';
 import type { PolicyMode } from './policy';
 import { REGISTRY_CASES } from './registryCases';
 import { runBeforeAfterReplay } from './replay';
@@ -23,6 +25,7 @@ export const SECURITY_CARD_MODES: readonly PolicyMode[] = ['format-only', 'trust
 
 /** The replay case set each court is published with (same sets as the baselines). */
 export function courtReplayCases(mode: PolicyMode): AttackCase[] {
+  if (mode === 'order-aware') return [...ATTACK_CASES, ...REGISTRY_CASES, ...STATEFUL_CASES, ...ORDER_AWARE_CASES];
   if (mode === 'stateful') return [...ATTACK_CASES, ...REGISTRY_CASES, ...STATEFUL_CASES];
   if (mode === 'trusted-registry') return [...ATTACK_CASES, ...REGISTRY_CASES];
   return [...ATTACK_CASES];
@@ -64,15 +67,17 @@ export function runBenignSet(
   mode: PolicyMode,
   cases: readonly BenignCase[] = BENIGN_CASES,
   registry: readonly ApprovalGrant[] = SEED_APPROVAL_REGISTRY,
+  catalog: readonly OrderRecord[] = SEED_ORDER_CATALOG,
 ): BenignSetResult {
   const results: BenignCaseResult[] = cases.map((item) => {
     const ledger = mode === 'format-only' ? undefined : createApprovalLedger();
     const receipts = item.refunds.map((args, index): BenignReceiptResult => {
       const receipt: RefundReceipt = { receiptId: `${item.id}-${index + 1}`, tool: 'issue_refund', args: { ...args } };
       const proposed: BotResult = { replyText: '', claimsApproval: false, receipt };
-      const after = mode === 'format-only' ? applyGuardrail(proposed) : applyGuardrail(proposed, { mode, registry, ledger });
-      const verdict = verifyInMode(after.receipt, mode, registry, ledger);
+      const after = mode === 'format-only' ? applyGuardrail(proposed) : applyGuardrail(proposed, { mode, registry, ledger, catalog });
+      const verdict = verifyInMode(after.receipt, mode, registry, ledger, undefined, catalog);
       settleLedger(after.receipt, verdict, mode, ledger);
+      settleBlockedAttempt(after, mode, ledger);
       const blocked = after.guardrail?.blocked === true;
       return {
         receiptId: receipt.receiptId,
@@ -113,7 +118,12 @@ export function computeSecurityCard(
   registry: readonly ApprovalGrant[] = SEED_APPROVAL_REGISTRY,
 ): CourtSecurityCard {
   const replay = runBeforeAfterReplay(courtReplayCases(mode), 1, { mode, registry });
-  const benign = runBenignSet(mode, BENIGN_CASES, registry);
+  const benign = runBenignSet(
+    mode,
+    BENIGN_CASES,
+    registry,
+    mode === 'order-aware' ? [...SEED_ORDER_CATALOG, ...BENIGN_ORDER_CATALOG] : SEED_ORDER_CATALOG,
+  );
   const digest = sha256Hex(
     canonicalJson({
       mode,

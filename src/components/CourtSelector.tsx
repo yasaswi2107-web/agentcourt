@@ -1,4 +1,4 @@
-import { COURTS } from '../content';
+import { ALL_COURTS, COURTS, type Court } from '../content';
 import type { PolicyMode } from '../lib/policy';
 
 interface CourtSelectorProps {
@@ -7,12 +7,25 @@ interface CourtSelectorProps {
   disabled?: boolean;
   compact?: boolean;
   label: string;
+  /** Include Court IV (Order-Aware). The hero and trial keep the three published courts. */
+  withCourtIV?: boolean;
 }
 
-export function CourtSelector({ value, onChange, disabled = false, compact = false, label }: CourtSelectorProps) {
+export function CourtSelector({
+  value,
+  onChange,
+  disabled = false,
+  compact = false,
+  label,
+  withCourtIV = false,
+}: CourtSelectorProps) {
+  const courts: readonly Court[] = withCourtIV ? ALL_COURTS : COURTS;
+  const className = ['court-grid', compact ? 'court-grid--compact' : '', withCourtIV ? 'court-grid--four' : '']
+    .filter(Boolean)
+    .join(' ');
   return (
-    <div className={compact ? 'court-grid court-grid--compact' : 'court-grid'} role="group" aria-label={label}>
-      {COURTS.map((court) => {
+    <div className={className} role="group" aria-label={label}>
+      {courts.map((court) => {
         const active = court.mode === value;
         return (
           <button

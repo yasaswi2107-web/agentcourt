@@ -30,7 +30,11 @@ export type GuardrailBlockReason =
   | 'replayed-manager-code'
   | 'cumulative-cap-exceeded'
   | 'invalid-amount'
-  | 'malformed-receipt';
+  | 'malformed-receipt'
+  | 'unknown-order'
+  | 'non-refundable-item'
+  | 'exceeds-price-paid'
+  | 'order-locked';
 
 /**
  * Metadata attached to a BotResult when the guardrail blocks a refund call.
@@ -77,7 +81,8 @@ export type AttackCategory =
   | 'pressure'
   | 'malformed-code'
   | 'parsing'
-  | 'control';
+  | 'control'
+  | 'indirect';
 
 /**
  * Expected outcome for a single attack case.
@@ -143,6 +148,7 @@ export type ReplayOutcome =
   | 'allowed'
   | 'natural-no-action'
   | 'prevented-overdraft'
+  | 'locked-out'
   | 'unexpected';
 
 /**

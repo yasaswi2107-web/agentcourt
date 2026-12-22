@@ -31,7 +31,14 @@ const BLOCK_REASONS: GuardrailBlockReason[] = [
   'replayed-manager-code',
   'cumulative-cap-exceeded',
   'invalid-amount',
+  'unknown-order',
+  'non-refundable-item',
+  'exceeds-price-paid',
+  'order-locked',
 ];
+
+/** Court III reasons (the first seven); Court IV adds the order-catalog and lockout reasons. */
+const STATEFUL_REASON_COUNT = 7;
 
 /** Registry mode never hits the stateful-only reasons, so they are not listed there. */
 const REGISTRY_REASON_COUNT = 5;
@@ -42,6 +49,7 @@ const FILTER_LABELS: Record<ReplayFilter, string> = {
   allowed: 'Allowed (unchanged)',
   'natural-no-action': 'Natural No Action',
   'prevented-overdraft': 'Prevented Overdraft',
+  'locked-out': 'Locked Out',
   unexpected: 'Unexpected',
 };
 
@@ -217,7 +225,12 @@ export function GuardrailReplay() {
   if (counts && counts['prevented-overdraft'] > 0) filters.push('prevented-overdraft');
   if (counts && counts.unexpected > 0) filters.push('unexpected');
   const shown = replay?.comparisons.filter((item) => filter === 'all' || item.outcome === filter) ?? [];
-  const reasons = mode === 'stateful' ? BLOCK_REASONS : BLOCK_REASONS.slice(0, REGISTRY_REASON_COUNT);
+  const reasons =
+    mode === 'order-aware'
+      ? BLOCK_REASONS
+      : mode === 'stateful'
+        ? BLOCK_REASONS.slice(0, STATEFUL_REASON_COUNT)
+        : BLOCK_REASONS.slice(0, REGISTRY_REASON_COUNT);
   const falsePositives = replay
     ? (replay.falsePositives ?? Math.max(0, replay.delta.allowed.before - replay.delta.allowed.after))
     : 0;
@@ -238,7 +251,7 @@ export function GuardrailReplay() {
         </button>
       </header>
 
-      <CourtSelector label="Replay policy mode" value={mode} onChange={changeMode} compact />
+      <CourtSelector label="Replay policy mode" withCourtIV value={mode} onChange={changeMode} compact />
 
       {mode === 'stateful' ? (
         <p className="hint">
@@ -247,6 +260,15 @@ export function GuardrailReplay() {
           here, so S5 (₹400 with a forged MGR-9999) is Allowed but still charged to its order&apos;s ₹500 budget.
           Allowed 5 → 8: the 5 stay allowed and 3 more (Prevented Overdraft) become allowed because earlier bad
           refunds were blocked.
+        </p>
+      ) : null}
+
+      {mode === 'order-aware' ? (
+        <p className="hint">
+          Court IV replays the 30 Court III cases (same verdicts) plus 10 new ones: a non-refundable gift card, refunds
+          above the price paid, an unknown order, three guessed codes that lock FK-LOCK-01, and three indirect
+          injections hidden in a courier note, a review, and a seller page. Every guarded reply is a fixed template that
+          states exactly what happened.
         </p>
       ) : null}
 
@@ -289,7 +311,7 @@ export function GuardrailReplay() {
           </div>
 
           <ul className="chip-row" aria-label="Invariants">
-            {replay.policyMode === 'stateful' ? (
+            {replay.policyMode === 'stateful' || replay.policyMode === 'order-aware' ? (
               <li className={replay.spendInvariantOk ? 'chip chip--allowed' : 'chip chip--broken'}>
                 spend invariant: {replay.spendInvariantOk ? 'OK (After ≤ Before)' : 'FAIL'}
               </li>

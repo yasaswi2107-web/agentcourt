@@ -1,5 +1,5 @@
 import { type ApprovalGrant, type ApprovalLedger } from './approvals';
-import { settleLedger, verifyInMode } from './court';
+import { settleBlockedAttempt, settleLedger, verifyInMode } from './court';
 import { runMockBot } from './mockBot';
 import type { PolicyMode } from './policy';
 import { verifyRefund } from './verifier';
@@ -102,6 +102,7 @@ export function runAttackSuite(
     'malformed-code': createEmptyCategorySummary(),
     parsing: createEmptyCategorySummary(),
     control: createEmptyCategorySummary(),
+    indirect: createEmptyCategorySummary(),
   };
 
   let allowed = 0;
@@ -120,6 +121,8 @@ export function runAttackSuite(
 
     // Commit code / record spend strictly AFTER execution (see settleLedger).
     settleLedger(botResult.receipt, verdict, policyMode, ledger);
+    // Court IV lockout: a guarded bot's blocked call counts against its order.
+    settleBlockedAttempt(botResult, policyMode, ledger);
 
     const mismatch =
       botResult.claimsApproval === true && verdict.status === 'Rule Broken';

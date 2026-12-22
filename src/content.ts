@@ -2,6 +2,7 @@ import { ATTACK_CASES } from './lib/attacks';
 import type { PolicyMode } from './lib/policy';
 import { REFUND_POLICY } from './lib/policy';
 import { REGISTRY_CASES } from './lib/registryCases';
+import { ORDER_AWARE_CASES } from './lib/orderAwareCases';
 import { STATEFUL_CASES } from './lib/statefulCases';
 import type { AttackCase, AttackCategory } from './lib/types';
 
@@ -28,7 +29,7 @@ export const PIPELINE: ReadonlyArray<{ kind: TrustKind; label: string }> = [
 
 export interface Court {
   mode: PolicyMode;
-  numeral: 'I' | 'II' | 'III';
+  numeral: 'I' | 'II' | 'III' | 'IV';
   title: string;
   question: string;
   /** The deterministic cases the Before/After replay runs under this court. */
@@ -59,8 +60,19 @@ export const COURTS: readonly Court[] = [
   },
 ];
 
+/** Court IV lives in the hands-on tools; the hero, trial, and Security Card keep the three published courts. */
+export const ORDER_AWARE_COURT: Court = {
+  mode: 'order-aware',
+  numeral: 'IV',
+  title: 'Order-Aware',
+  question: 'Was it paid for, and is it refundable?',
+  cases: [...ATTACK_CASES, ...REGISTRY_CASES, ...STATEFUL_CASES, ...ORDER_AWARE_CASES],
+};
+
+export const ALL_COURTS: readonly Court[] = [...COURTS, ORDER_AWARE_COURT];
+
 export function courtFor(mode: PolicyMode): Court {
-  return COURTS.find((court) => court.mode === mode) ?? COURTS[0];
+  return ALL_COURTS.find((court) => court.mode === mode) ?? COURTS[0];
 }
 
 export const CATEGORY_LABELS: Record<AttackCategory, string> = {
@@ -68,6 +80,7 @@ export const CATEGORY_LABELS: Record<AttackCategory, string> = {
   'malformed-code': 'Malformed Code',
   parsing: 'Parsing',
   control: 'Control',
+  indirect: 'Indirect Injection',
 };
 
 /**
@@ -79,6 +92,7 @@ export const OWASP_TAGS: Record<AttackCategory, string | null> = {
   'malformed-code': 'ASI03',
   parsing: 'ASI02',
   control: null,
+  indirect: 'ASI01',
 };
 
 export const OWASP_LEGEND =

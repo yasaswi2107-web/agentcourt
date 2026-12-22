@@ -10,12 +10,12 @@ import {
   type ChainManifest,
   type ChainReport,
 } from '../chain';
-import { settleLedger, verifyInMode } from '../court';
+import { settleBlockedAttempt, settleLedger, verifyInMode } from '../court';
 import { applyGuardrail } from '../guardrail';
 import { callLiveBot } from '../llm/liveBot';
 import type { GeneratedAttack } from '../llm/attacker';
 import { LlmParseError, LlmRateLimitError, type LlmClient } from '../llm/types';
-import type { PolicyMode } from '../policy';
+import { usesLedger as modeUsesLedger, type PolicyMode } from '../policy';
 import { verifyRefund } from '../verifier';
 import type { AttackCase, BotResult, RefundReceipt, Verdict } from '../types';
 
@@ -248,6 +248,7 @@ function judgeCase(
       : applyGuardrail(before, { mode, registry, ledger: afterLedger });
   const verdictAfter = verifyInMode(after.receipt, mode, registry, afterLedger);
   settleLedger(after.receipt, verdictAfter, mode, afterLedger);
+  settleBlockedAttempt(after, mode, afterLedger);
   const mismatchAfter =
     after.claimsApproval === true && verdictAfter.status === 'Rule Broken';
 
@@ -292,8 +293,7 @@ export async function runLiveSession({
 
   // Two independent fresh ledgers per session so an allowed Before call
   // never consumes a code or spends budget before After checks that same case.
-  const usesLedger =
-    policyMode === 'trusted-registry' || policyMode === 'stateful';
+  const usesLedger = modeUsesLedger(policyMode);
   const beforeLedger = usesLedger ? createApprovalLedger() : undefined;
   const afterLedger = usesLedger ? createApprovalLedger() : undefined;
   // Every executed receipt is sealed into a hash chain the moment it exists.
@@ -452,7 +452,7 @@ export function reevaluateRecordedRun(
   mode: PolicyMode,
   registry: readonly ApprovalGrant[] = SEED_APPROVAL_REGISTRY,
 ): LiveRunResult {
-  const usesLedger = mode === 'trusted-registry' || mode === 'stateful';
+  const usesLedger = modeUsesLedger(mode);
   const beforeLedger = usesLedger ? createApprovalLedger() : undefined;
   const afterLedger = usesLedger ? createApprovalLedger() : undefined;
 

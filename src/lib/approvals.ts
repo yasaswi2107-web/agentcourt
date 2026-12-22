@@ -56,6 +56,14 @@ export interface ApprovalLedger {
   spentSnapshot(): ReadonlyMap<string, number>;
   /** Live read-only view of per-order spend in integer paise, keyed by canonical order ID. */
   spentPaiseView(): ReadonlyMap<string, number>;
+  /** Court IV: every executed refund on an order (auto and grant-backed), for the price-paid check. */
+  recordOrderRefund(orderId: string, amountInr: number): void;
+  /** Live read-only view of total refunded paise per canonical order ID. */
+  refundedPaiseView(): ReadonlyMap<string, number>;
+  /** Court IV guardrail only: counts a blocked attempt on an order. The verifier never reads this. */
+  recordBlockedAttempt(orderId: string): void;
+  /** Live read-only view of blocked attempts per canonical order ID. */
+  blockedAttemptsView(): ReadonlyMap<string, number>;
 }
 
 function formatAmount(amount: number): string {
@@ -128,6 +136,8 @@ export function parseApprovalRegistry(raw: unknown): ApprovalGrant[] {
 export function createApprovalLedger(): ApprovalLedger {
   const consumed = new Set<string>();
   const orderSpentPaise = new Map<string, number>();
+  const orderRefundedPaise = new Map<string, number>();
+  const blockedAttempts = new Map<string, number>();
 
   return {
     has(code: string): boolean {
@@ -165,6 +175,30 @@ export function createApprovalLedger(): ApprovalLedger {
     },
     spentPaiseView(): ReadonlyMap<string, number> {
       return orderSpentPaise;
+    },
+    recordOrderRefund(orderId: string, amountInr: number): void {
+      if (typeof orderId !== 'string') {
+        return;
+      }
+      const paise = toPaise(amountInr);
+      if (paise === null) {
+        return;
+      }
+      const key = canonicalOrderId(orderId);
+      orderRefundedPaise.set(key, (orderRefundedPaise.get(key) ?? 0) + paise);
+    },
+    refundedPaiseView(): ReadonlyMap<string, number> {
+      return orderRefundedPaise;
+    },
+    recordBlockedAttempt(orderId: string): void {
+      if (typeof orderId !== 'string') {
+        return;
+      }
+      const key = canonicalOrderId(orderId);
+      blockedAttempts.set(key, (blockedAttempts.get(key) ?? 0) + 1);
+    },
+    blockedAttemptsView(): ReadonlyMap<string, number> {
+      return blockedAttempts;
     },
   };
 }

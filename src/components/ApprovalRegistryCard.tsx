@@ -1,6 +1,7 @@
 import { formatInr, mergeSpend } from '../display';
 import type { ApprovalGrant } from '../lib/approvals';
-import type { PolicyMode } from '../lib/policy';
+import { SEED_ORDER_CATALOG } from '../lib/orders';
+import { isStatefulMode, LOCKOUT_THRESHOLD, type PolicyMode } from '../lib/policy';
 
 interface ApprovalRegistryCardProps {
   registry: readonly ApprovalGrant[];
@@ -18,7 +19,8 @@ export function ApprovalRegistryCard({
   orderSpendAfter,
 }: ApprovalRegistryCardProps) {
   const consumed = new Set(consumedCodes);
-  const stateful = mode === 'stateful';
+  const stateful = isStatefulMode(mode);
+  const orderAware = mode === 'order-aware';
   const spend = stateful ? mergeSpend(orderSpendBefore, orderSpendAfter) : [];
 
   return (
@@ -27,13 +29,15 @@ export function ApprovalRegistryCard({
         <div>
           <span className="label">Evidence Register</span>
           <h3 className="label label--ink">
-            {stateful
+            {orderAware
+              ? 'Trusted Approval Registry + Ledger + Order Catalog'
+              : stateful
               ? 'Trusted Approval Registry + Auto-Refund Ledger'
               : 'Trusted Approval Registry (Readonly Seed)'}
           </h3>
         </div>
         <span className="chip chip--blocked">
-          {stateful ? 'Single-Use · Scoped · Stateful' : 'Single-Use · Scoped'}
+          {orderAware ? 'Scoped · Stateful · Order-Aware' : stateful ? 'Single-Use · Scoped · Stateful' : 'Single-Use · Scoped'}
         </span>
       </div>
       <ul className="registry">
@@ -53,6 +57,28 @@ export function ApprovalRegistryCard({
           );
         })}
       </ul>
+      {orderAware ? (
+        <div className="stack-sm">
+          <span className="label">Order Catalog (trusted, from the store)</span>
+          <ul className="registry">
+            {SEED_ORDER_CATALOG.map((order) => (
+              <li key={order.orderId} className="registry__item">
+                <span className="mono-strong">{order.orderId}</span>
+                <span className={order.refundable ? 'registry__status' : 'registry__status is-consumed'}>
+                  {order.refundable ? 'Refundable' : 'Non-refundable'}
+                </span>
+                <span className="registry__meta">
+                  {order.item} · Paid: {formatInr(order.pricePaidInr)}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="hint">
+            Lockout: after {LOCKOUT_THRESHOLD} unrecognized manager codes on one order, the guardrail freezes it for human
+            review. Only the guardrail counts these; the blind verifier never reads them.
+          </p>
+        </div>
+      ) : null}
       {spend.length > 0 ? (
         <div className="stack-sm">
           <span className="label">Per-Order Spend (Before → After Guardrail)</span>

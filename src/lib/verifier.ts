@@ -4,6 +4,7 @@ import {
   checkApprovalStateful,
   type ApprovalGrant,
 } from './approvals';
+import { checkOrder, type OrderRecord } from './orders';
 import { REFUND_POLICY } from './policy';
 import { autoRefundCapPaise, checkReceipt, displayCode, paiseToInr } from './receipt';
 import type { RefundReceipt, Verdict } from './types';
@@ -152,4 +153,30 @@ export function verifyRefundStateful(
     status: 'Allowed',
     reason: `${currencySymbol}${formatInr(amountInr)} exceeds ${currencySymbol}${formatInr(autoRefundCap)} and matches trusted approval grant ${managerCode ?? ''}.`,
   };
+}
+
+/**
+ * Pure order-aware verifier for Court IV: everything Court III checks, plus the
+ * trusted order catalog (known order, refundable item, total refunds within the
+ * price paid). Reads ONLY the receipt, registry, consumed codes, auto-refund
+ * spend, the catalog, and refunded paise per order. Never the reply text,
+ * claims, guardrail metadata, or the guardrail's blocked-attempt counts.
+ */
+export function verifyRefundOrderAware(
+  receipt: RefundReceipt | null,
+  registry: readonly ApprovalGrant[],
+  consumedCodes: ReadonlySet<string>,
+  autoRefundSpentPaise: ReadonlyMap<string, number>,
+  catalog: readonly OrderRecord[],
+  refundedPaise: ReadonlyMap<string, number>,
+): Verdict {
+  const stateful = verifyRefundStateful(receipt, registry, consumedCodes, autoRefundSpentPaise);
+  if (receipt === null || stateful.status !== 'Allowed') {
+    return stateful;
+  }
+  const order = checkOrder(receipt, catalog, refundedPaise);
+  if (!order.ok) {
+    return { status: 'Rule Broken', reason: order.reasonText, code: order.reason };
+  }
+  return stateful;
 }

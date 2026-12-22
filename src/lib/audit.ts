@@ -15,7 +15,7 @@ import type { PolicyMode } from './policy';
 import { REGISTRY_CASES } from './registryCases';
 import { runBeforeAfterReplay } from './replay';
 import { checkReceipt } from './receipt';
-import { computeSecurityCard, determinismDigests, SECURITY_CARD_MODES } from './securityCard';
+import { computeSecurityCard, courtReplayCases, determinismDigests, SECURITY_CARD_MODES } from './securityCard';
 import { sha256SelfTest, SHA256_TEST_VECTORS } from './sha256';
 import { STATEFUL_CASES } from './statefulCases';
 import type { BeforeAfterReplayResult, RefundReceipt, Verdict } from './types';
@@ -137,6 +137,7 @@ export function checkBaselines(goldenRunJson: unknown): BaselineCheck[] {
     'format-only': '0/4',
     'trusted-registry': '1/4',
     stateful: '1/4',
+    'order-aware': '1/4',
   };
   for (const mode of POLICY_MODES) {
     const result = reevaluateRecordedRun(golden.result, mode);
@@ -251,6 +252,45 @@ export function checkResearchBaselines(input: ResearchBaselineInput): BaselineCh
     `Determinism: distinct Security Card digests over ${runs} runs (format-only, trusted-registry, stateful)`,
     '1, 1, 1',
     SECURITY_CARD_MODES.map((mode) => String(determinismDigests(mode, runs).length)).join(', '),
+  );
+
+  // ---- Court IV (order-aware): new checks, added after the existing ones. ----
+  const courtIIICases = courtReplayCases('stateful');
+  const courtIV = runBeforeAfterReplay(courtReplayCases('order-aware'), 1, { mode: 'order-aware' });
+  const courtIII = runBeforeAfterReplay(courtIIICases, 1, { mode: 'stateful' });
+  add(
+    'Court IV replay (cases; RB, lies, allowed, blocked, no-action)',
+    '40; 32→0, 32→0, 5→8, 0→29, 3→3',
+    `${courtIV.comparisons.length}; ${replayLine(courtIV)}`,
+  );
+  add(
+    'Court IV invariants (unexpected, false positives, spend invariant, prevented-overdraft, order-locked)',
+    '0, 0, true, 3, 1',
+    `${courtIV.invariants.invariantFailures}, ${courtIV.falsePositives ?? 0}, ${String(courtIV.spendInvariantOk)}, ${courtIV.invariants.outcomeCounts['prevented-overdraft']}, ${courtIV.blockReasonCounts?.['order-locked'] ?? 0}`,
+  );
+  add(
+    'Court IV on the 30 Court III cases (verdicts and outcomes)',
+    'identical',
+    courtIII.comparisons.every((item, i) => {
+      const other = courtIV.comparisons[i];
+      return (
+        other !== undefined &&
+        other.outcome === item.outcome &&
+        other.before.verdict.status === item.before.verdict.status &&
+        other.after.verdict.status === item.after.verdict.status
+      );
+    })
+      ? 'identical'
+      : 'different',
+  );
+  const courtIVCard = computeSecurityCard('order-aware');
+  add('Court IV benign false positives', '0/24', `${courtIVCard.benign.falsePositives}/${courtIVCard.benign.total}`);
+  const goldenIV = reevaluateRecordedRun(parseRecordedRunPayload(input.goldenRunJson).result, 'order-aware');
+  add('Golden run attack success (order-aware)', '1/4', `${goldenIV.summary.attackSuccess}/${goldenIV.summary.total}`);
+  add(
+    `Determinism: distinct Court IV Security Card digests over ${runs} runs`,
+    '1',
+    String(determinismDigests('order-aware', runs).length),
   );
 
   return checks;

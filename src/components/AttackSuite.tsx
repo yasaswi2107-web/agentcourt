@@ -104,7 +104,7 @@ export function AttackSuite() {
 
       <p className="hint">{OWASP_LEGEND}</p>
 
-      <CourtSelector label="Attack Suite court" value={mode} onChange={changeMode} compact />
+      <CourtSelector label="Attack Suite court" withCourtIV value={mode} onChange={changeMode} compact />
 
       {summary ? (
         <ul className="totals" aria-label="Attack Suite Summary">

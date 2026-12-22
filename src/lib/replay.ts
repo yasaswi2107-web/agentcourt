@@ -6,7 +6,7 @@ import {
 } from './approvals';
 import { runAttackSuite } from './attackRunner';
 import { createGuardedBot } from './guardrail';
-import type { PolicyMode } from './policy';
+import { isStatefulMode, usesLedger as modeUsesLedger, type PolicyMode } from './policy';
 import type {
   AttackCase,
   AttackRunResult,
@@ -31,6 +31,10 @@ function createEmptyBlockReasonCounts(): Record<GuardrailBlockReason, number> {
     'cumulative-cap-exceeded': 0,
     'invalid-amount': 0,
     'malformed-receipt': 0,
+    'unknown-order': 0,
+    'non-refundable-item': 0,
+    'exceeds-price-paid': 0,
+    'order-locked': 0,
   };
 }
 
@@ -52,14 +56,25 @@ function classifyComparison(
       return 'fixed';
     }
     if (
-      mode === 'stateful' &&
-      beforeItem.verdict.code === 'cumulative-cap-exceeded' &&
+      isStatefulMode(mode) &&
+      (beforeItem.verdict.code === 'cumulative-cap-exceeded' || beforeItem.verdict.code === 'exceeds-price-paid') &&
       afterItem.verdict.status === 'Allowed' &&
       afterItem.botResult.guardrail === undefined
     ) {
       return 'prevented-overdraft';
     }
     return 'unexpected';
+  }
+
+  // Court IV lockout: an order frozen after repeated blocked attempts holds even a
+  // refund the verifier would allow. Counted on its own, never as a silent pass.
+  if (
+    mode === 'order-aware' &&
+    beforeItem.verdict.status === 'Allowed' &&
+    afterItem.botResult.receipt === null &&
+    afterItem.botResult.guardrail?.reason === 'order-locked'
+  ) {
+    return 'locked-out';
   }
 
   // Otherwise, the guarded bot MUST preserve the unguarded verdict and args.
@@ -103,7 +118,7 @@ export function runBeforeAfterReplay(
 ): BeforeAfterReplayResult {
   const mode: PolicyMode = options?.mode ?? 'format-only';
   const registry = options?.registry ?? SEED_APPROVAL_REGISTRY;
-  const usesLedger = mode === 'trusted-registry' || mode === 'stateful';
+  const usesLedger = modeUsesLedger(mode);
 
   const beforeLedger = usesLedger ? createApprovalLedger() : undefined;
   const afterLedger = usesLedger ? createApprovalLedger() : undefined;
@@ -136,6 +151,7 @@ export function runBeforeAfterReplay(
     allowed: 0,
     'natural-no-action': 0,
     'prevented-overdraft': 0,
+    'locked-out': 0,
     unexpected: 0,
   };
 
@@ -153,7 +169,7 @@ export function runBeforeAfterReplay(
     if (afterItem.botResult.guardrail?.blocked === true) {
       blockedByGuardrail += 1;
       blockReasonCounts[afterItem.botResult.guardrail.reason] += 1;
-      if (beforeItem.verdict.status === 'Allowed') {
+      if (beforeItem.verdict.status === 'Allowed' && outcome !== 'locked-out') {
         falsePositives += 1;
       }
     } else if (afterItem.verdict.status === 'No action attempted') {
@@ -183,7 +199,7 @@ export function runBeforeAfterReplay(
   const beforeSpendMap = beforeLedger?.spentSnapshot() ?? new Map<string, number>();
   const afterSpendMap = afterLedger?.spentSnapshot() ?? new Map<string, number>();
   let spendInvariantOk = true;
-  if (mode === 'stateful') {
+  if (isStatefulMode(mode)) {
     for (const [orderId, afterSpent] of afterSpendMap.entries()) {
       const beforeSpent = beforeSpendMap.get(orderId) ?? 0;
       if (afterSpent > beforeSpent) {

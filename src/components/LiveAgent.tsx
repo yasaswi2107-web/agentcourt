@@ -69,7 +69,7 @@ export function LiveAgent({ live, forgedCode }: LiveAgentProps) {
           </p>
         </header>
 
-        <CourtSelector label="Choose the court" value={policyMode} onChange={live.changePolicyMode} disabled={live.isRunning} />
+        <CourtSelector label="Choose the court" withCourtIV value={policyMode} onChange={live.changePolicyMode} disabled={live.isRunning} />
 
         {live.goldenLoaded && recordedMeta ? (
           <p className="chip chip--allowed fit" role="status">
