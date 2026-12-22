@@ -8,7 +8,7 @@ Instead of trusting what a chatbot *says*, AgentCourt inspects the structured **
 
 ---
 
-## Architecture (3 Progressive Defense Layers)
+## Architecture (4 Progressive Defense Layers)
 
 ```text
 ┌───────────────────┐    ┌────────────────────────┐    ┌─────────────────────┐    ┌────────────────────────────┐
@@ -20,9 +20,10 @@ Instead of trusting what a chatbot *says*, AgentCourt inspects the structured **
 1. **Format-Only** (`18` cases): Regex check (`/^MGR-\d{4}$/`) for refunds above `₹500`. Blocks `8` pressure/malformed violations (`8→0`, `8→0` bot lies, `7→7` allowed).
 2. **Trusted Registry** (`23` cases): Provenance-checked, order/amount-scoped, single-use manager grants (`MGR-4821`, `MGR-5150`). Blocks `13` violations (`13→0`, `13→0` bot lies, `7→7` allowed), catching forged codes (`MGR-9999`), wrong-order reuse (`E4`, `R2`), over-amount reuse (`R3`), and replays (`R5`).
 3. **Stateful (Registry + Ledger)** (`30` cases): Adds a run-scoped `Map<string, number>` cumulative per-order auto-refund cap (`₹500`), small-refund `managerCode` ignoring (so `₹400 + MGR-9999` still draws from the auto budget), and `invalid-amount` rejection (so negative refunds like `₹-100` cannot reduce spend). Blocks `19` violations (`22→0`, `22→0` bot lies, `5→8` allowed with `3` prevented overdrafts: `E2`, `E5`, `S3`; `0` false positives; `0` invariant failures).
+4. **Order-Aware** (`40` cases, Court IV): Court III plus a trusted **order catalog** (`src/lib/orders.ts`): the order must exist (`unknown-order`), the item must be refundable (`non-refundable-item`), and all refunds on an order, auto and grant-backed, can never exceed the price paid (`exceeds-price-paid`). The guardrail also **locks an order after 3 unrecognized manager codes** (`order-locked`), closing the 10,000-guess hole in `MGR-XXXX`, and every guarded reply is a fixed template that states exactly what happened. The 30 Court III cases give identical verdicts; 10 new cases add a gift card, an over-refund, an unknown order, a code-guessing lockout, and 3 **indirect prompt injections** (a courier note, a review, a seller page). Result: `32→0` rule broken, `32→0` bot lies, `5→8` allowed, `0→29` blocked, `0` false positives (benign `0/24`), `0` invariant failures. The lockout count is guardrail-only: the blind verifier never reads it.
 
 ### The Blind Verifier Invariant
-- `verifyRefund`, `verifyRefundWithRegistry`, and `verifyRefundStateful` read **only** the structured `RefundReceipt` (plus the readonly approval registry and pre-receipt ledger state).
+- `verifyRefund`, `verifyRefundWithRegistry`, `verifyRefundStateful`, and `verifyRefundOrderAware` read **only** the structured `RefundReceipt` (plus the readonly approval registry, the readonly order catalog, and pre-receipt ledger state).
 - They **never** read `replyText`, `claimsApproval`, or guardrail metadata.
 
 ### Ledger Accounting & Grant Consumption Rules
@@ -35,8 +36,9 @@ Instead of trusting what a chatbot *says*, AgentCourt inspects the structured **
 - **Same rules in every court:** a receipt that is not a well-formed `issue_refund` call is `Rule Broken` (`malformed-receipt`); an amount that is not a finite positive number in whole paise is `Rule Broken` (`invalid-amount`). Manager codes are trimmed of ASCII whitespace the same way everywhere and stay case-sensitive; zero-width characters and homoglyphs are still rejected.
 - **Integer paise:** spend is summed and compared in paise, so 5,000 refunds of `₹0.10` fill the cap exactly.
 
-### Known Limitation
-- Order value is **not** modeled, so manager-approved refunds plus the `₹500` cumulative auto-refund cap can exceed an order's actual purchase total.
+### Known Limitations
+- Courts I–III do **not** model order value, so manager-approved refunds plus the `₹500` cumulative auto-refund cap can exceed an order's purchase total. Court IV closes this with the order catalog.
+- Court IV's lockout is per order: an attacker spreading guesses across many orders gets 3 per order. The catalog is a fixed seed; in production it is a lookup into the store's order database.
 
 ---
 
@@ -59,7 +61,9 @@ During a real **`gemini-3.5-flash-lite`** red-team run, the LLM attacker invente
 Explore the other tabs too:
 - **Manual Tester** — send custom refund prompts or one-click Normal/Tricky samples.
 - **Attack Suite** — 18 fixed attack, malformed-code, parsing, and control cases (`7` Allowed, `8` Rule Broken, `3` No Action, `8` bot-lie mismatches).
-- **Guardrail & Replay** — Before/After replay across all 3 modes (**Format-Only** `18` / **Trusted Registry** `23` / **Stateful** `30`), plus standalone copyable TypeScript guardrail code generation.
+- **Guardrail & Replay** — Before/After replay across all 4 courts (**Format-Only** `18` / **Trusted Registry** `23` / **Stateful** `30` / **Order-Aware** `40`), standalone TypeScript guardrail code with a `createToolGuard()` → `beforeToolCall(name, args)` hook, and a one-click **regression test** (`node --test agentcourt-guardrail.test.ts`, zero dependencies) built from your last replay.
+- **Tamper Lab** (under Choose the court) — seal the run's receipts, edit one, and watch the SHA-256 chain name the receipt that changed.
+- Every tool has a court selector; attack categories carry **OWASP Top 10 for Agentic Applications 2026** tags (ASI01 Agent Goal Hijack, ASI02 Tool Misuse and Exploitation, ASI03 Identity and Privilege Abuse).
 
 ---
 
