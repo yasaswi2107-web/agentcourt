@@ -408,3 +408,125 @@ test('10. GET /api/agent reports redisEnvSource and never leaks URL or token val
     }
   }
 });
+
+test('11. Gemini driver retries on 503 with [1000, 3000] backoff then succeeds', async () => {
+  const modelsCalled = [];
+  const slept = [];
+  let calls = 0;
+  const fakeFetch = async (url) => {
+    modelsCalled.push(String(url));
+    calls += 1;
+    if (calls <= 2) {
+      return new Response(
+        JSON.stringify({ error: { message: 'This model is currently experiencing high demand.' } }),
+        { status: 503 },
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        candidates: [{ content: { role: 'model', parts: [{ text: 'Recovered after 503.' }] } }],
+      }),
+      { status: 200 },
+    );
+  };
+
+  const driver = mod.createGeminiFunctionCallingDriver({
+    apiKey: 'secret-key-503',
+    model: 'gemini-3.5-flash-lite',
+    fetchImpl: fakeFetch,
+    sleep: async (ms) => {
+      slept.push(ms);
+    },
+  });
+
+  const out = await driver.step([{ role: 'user', text: 'hi' }], 'system');
+  assert.equal(calls, 3);
+  assert.deepEqual(slept, [1000, 3000]);
+  assert.ok(modelsCalled.every((u) => u.includes('gemini-3.5-flash-lite')));
+  assert.equal(out.text, 'Recovered after 503.');
+});
+
+test('12. Gemini 503 on both models throws ModelUnavailableError with zero pending reservations or charges', async () => {
+  const modelsCalled = [];
+  const slept = [];
+  const fakeFetch = async (url) => {
+    modelsCalled.push(String(url));
+    return new Response(
+      JSON.stringify({ error: { message: 'INTERNAL_RAW_PROVIDER_DETAILS_503' } }),
+      { status: 503 },
+    );
+  };
+
+  const driver = mod.createGeminiFunctionCallingDriver({
+    apiKey: 'secret-key-both',
+    model: 'gemini-3.5-flash-lite',
+    fetchImpl: fakeFetch,
+    sleep: async (ms) => {
+      slept.push(ms);
+    },
+  });
+  const provider = mod.createSimulatedPaymentProvider();
+  const store = mod.createInMemoryStateStore();
+
+  await assert.rejects(
+    () =>
+      mod.runAgentTurn({
+        sessionId: 'sess-503-both',
+        message: 'Refund ₹300 for FK-55512',
+        court: 'order-aware',
+        driver,
+        provider,
+        store,
+      }),
+    (err) => {
+      assert.equal(err instanceof mod.ModelUnavailableError, true);
+      assert.equal(err.code, 'model-unavailable');
+      assert.equal(err.message, 'Gemini is busy right now. Try again in a minute, or use the seeded simulation.');
+      assert.ok(!err.message.includes('INTERNAL_RAW_PROVIDER_DETAILS_503'));
+      return true;
+    },
+  );
+
+  // 3 attempts on primary (initial + 2 retries) + 1 fallback attempt on gemini-3.5-flash
+  assert.equal(modelsCalled.length, 4);
+  assert.ok(modelsCalled[0].includes('gemini-3.5-flash-lite'));
+  assert.ok(modelsCalled[3].includes('gemini-3.5-flash'));
+  assert.deepEqual(slept, [1000, 3000]);
+  assert.equal(provider.calls.length, 0);
+
+  const session = await store.getSession('sess-503-both');
+  assert.equal(session.pendingReservations.length, 0);
+  assert.equal(Object.keys(session.reservations).length, 0);
+  assert.equal(session.receipts.length, 0);
+});
+
+test('13. Upstash Redis store writes 24-hour TTL (86400s) atomically inside Lua EVAL', async () => {
+  const commands = [];
+  const fakeFetch = async (_url, init) => {
+    const cmd = JSON.parse(String(init?.body ?? '[]'));
+    commands.push(cmd);
+    if (cmd[0] === 'GET') {
+      return new Response(JSON.stringify({ result: null }), { status: 200 });
+    }
+    if (cmd[0] === 'EVAL') {
+      return new Response(JSON.stringify({ result: 1 }), { status: 200 });
+    }
+    throw new Error(`Unexpected command: ${cmd[0]}`);
+  };
+
+  const store = mod.createUpstashRedisStateStore({
+    url: 'https://redis.example',
+    token: 'tok-ttl-test',
+    fetchImpl: fakeFetch,
+  });
+
+  await store.withSessionLock('sess-ttl', (state) => {
+    state.nextReceiptNumber = 2;
+    return { state, result: 'ok' };
+  });
+
+  const evalCmd = commands.find((c) => c[0] === 'EVAL');
+  assert.ok(evalCmd);
+  assert.equal(evalCmd[6], '86400');
+  assert.ok(String(evalCmd[1]).includes("'EX', ttl"));
+});

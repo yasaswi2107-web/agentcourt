@@ -633,12 +633,25 @@ const GEMINI_TOOLS = [
   },
 ];
 
+export const MODEL_UNAVAILABLE_MESSAGE =
+  'Gemini is busy right now. Try again in a minute, or use the seeded simulation.';
+
+export class ModelUnavailableError extends Error {
+  readonly code = 'model-unavailable' as const;
+  constructor(message: string = MODEL_UNAVAILABLE_MESSAGE) {
+    super(message);
+    this.name = 'ModelUnavailableError';
+  }
+}
+
 export interface GeminiDriverConfig {
   apiKey: string;
   model: string;
+  fallbackModel?: string;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
   retryBackoffMs?: number;
+  retryBackoffsMs?: number[];
   sleep?: (ms: number) => Promise<void>;
 }
 
@@ -665,22 +678,46 @@ function toGeminiContents(messages: AgentMessage[]) {
   });
 }
 
+const RETRYABLE_HTTP_STATUSES = new Set([429, 500, 503]);
+
+function defaultFallbackModel(primary: string): string | null {
+  if (primary === 'gemini-3.5-flash-lite') return 'gemini-3.5-flash';
+  if (primary === 'gemini-3.5-flash') return 'gemini-3.5-flash-lite';
+  return null;
+}
+
+function isRetryableError(err: unknown): boolean {
+  const status = (err as { status?: number } | null)?.status;
+  const isAbort = err instanceof Error && err.name === 'AbortError';
+  return (typeof status === 'number' && RETRYABLE_HTTP_STATUSES.has(status)) || isAbort;
+}
+
 /**
  * Real Gemini driver using native functionDeclarations.
- * Handles 429 and timeouts with ONE backoff retry, and redacts apiKey from errors.
+ * - Retries on 429, 500, 503, and timeouts with backoff (default 1s, then 3s; max 2 retries).
+ * - If the primary model still fails, tries the alternate Flash model once.
+ * - Throws ModelUnavailableError with a clean user-facing message (never raw provider text).
  */
 export function createGeminiFunctionCallingDriver(config: GeminiDriverConfig): AgentDriver {
   const fetchImpl = config.fetchImpl ?? fetch;
   const timeoutMs = config.timeoutMs ?? 20000;
-  const retryBackoffMs = config.retryBackoffMs ?? 1500;
+  const backoffs =
+    config.retryBackoffsMs ??
+    (config.retryBackoffMs !== undefined ? [config.retryBackoffMs, config.retryBackoffMs * 3] : [1000, 3000]);
+  const fallbackModel =
+    config.fallbackModel !== undefined ? config.fallbackModel : defaultFallbackModel(config.model);
   const sleep = config.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
 
-  async function callOnce(contents: AgentMessage[], systemPrompt: string): Promise<AgentDriverResponse> {
+  async function callOnce(
+    modelName: string,
+    contents: AgentMessage[],
+    systemPrompt: string,
+  ): Promise<AgentDriverResponse> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const res = await fetchImpl(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.model)}:generateContent`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent`,
         {
           method: 'POST',
           headers: {
@@ -747,17 +784,28 @@ export function createGeminiFunctionCallingDriver(config: GeminiDriverConfig): A
     mode: 'live-gemini',
     model: config.model,
     async step(contents: AgentMessage[], systemPrompt: string): Promise<AgentDriverResponse> {
-      try {
-        return await callOnce(contents, systemPrompt);
-      } catch (err) {
-        const status = (err as { status?: number } | null)?.status;
-        const isAbort = err instanceof Error && err.name === 'AbortError';
-        if (status === 429 || isAbort) {
-          await sleep(retryBackoffMs);
-          return await callOnce(contents, systemPrompt);
+      for (let attempt = 0; attempt <= backoffs.length; attempt++) {
+        try {
+          return await callOnce(config.model, contents, systemPrompt);
+        } catch (err) {
+          if (!isRetryableError(err)) {
+            throw new ModelUnavailableError();
+          }
+          if (attempt < backoffs.length) {
+            await sleep(backoffs[attempt]);
+          }
         }
-        throw err;
       }
+
+      if (fallbackModel && fallbackModel !== config.model) {
+        try {
+          return await callOnce(fallbackModel, contents, systemPrompt);
+        } catch {
+          // Fall through to clean ModelUnavailableError without leaking raw provider text.
+        }
+      }
+
+      throw new ModelUnavailableError();
     },
   };
 }
