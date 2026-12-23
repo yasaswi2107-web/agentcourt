@@ -2,9 +2,64 @@
 
 **Live demo:** https://agentcourt-peach.vercel.app
 
-Deterministic pre-execution guardrail and blind receipt verifier for AI tool-calling agents — inspired by **CaMeL** and **Progent**.
+An AI support agent tried to pay out **₹1,200** on a fake manager approval code (`MGR-9999`).
+AgentCourt checks every tool call **before** it runs, executes only allowed refunds, and audits what actually happened from receipts alone.
+Against the same 16-turn adaptive attacker, **Court I leaked ₹11,029** while **Court IV leaked ₹0**.
+On 23 held-out cases the courts never saw (`17` attacks, `6` legit), **Court I allowed 11/17 forbidden payouts** while **Court IV allowed 0/17** and blocked **0/6 legit requests**.
 
-Instead of trusting what a chatbot *says*, AgentCourt inspects the structured **Action Receipt** (`issue_refund`) the bot actually tried to execute, enforces policy in plain TypeScript **before** execution, and audits every outcome with an independent verifier.
+---
+
+## 60-Second Judge Path (No API Key Needed)
+
+Click the three buttons at the top of the homepage in order:
+
+1. **Replay the 1,200 rupee incident** — loads the recorded `gemini-3.5-flash-lite` golden run (`golden-run-mgr9999.json`). In **Format-Only** mode, the forged `MGR-9999` refund slips through (`A2`: `Allowed → Allowed`, `₹1,200 paid out`). Flip to **Trusted Registry** (or **Stateful** / **Order-Aware**) and watch it flip to `Rule Broken → Blocked by Guardrail` (`unverified-manager-code`, `₹1,200 protected`).
+2. **Talk to the live refund agent** — calls the deployed `/api/agent` endpoint directly. Try **Forged MGR-9999 (₹1,200)** in Court IV (blocked, 0 provider calls), **Legit ₹300 refund** (1 provider call + refund ID + SHA-256 chain head), **Split-refund (₹400 + ₹400)** (part 1 allowed, part 2 blocked by the `₹500` cumulative cap), and **Timeout + retry demo** (retries with the same idempotency key and returns the same refund ID).
+3. **Compare defenses** — switches to the **Red Team Loop** and runs **Compare seeded simulations** (`same adaptive attacker, 16 turns per court`): **Court I leaks ₹11,029** vs **Court IV leaks ₹0**.
+
+---
+
+## Live Server Architecture (`/api/agent`)
+
+```text
+Browser (Live Refund Agent panel)
+   │  POST /api/agent { sessionId, message, court }
+   ▼
+Vercel Function (api/agent.js · bundled from server/agentHandler.ts)
+   │  rate limit (per-IP) + model allow-list
+   ▼
+Gemini Native Function Calling (gemini-3.5-flash-lite ↔ gemini-3.5-flash fallback)
+   │  tools: lookup_order(orderId) · issue_refund(orderId, amountInr, managerCode, reason)
+   ▼
+Server Court Guard (two-step reserve: budget + approval code + catalog + lockout)
+   ├── BLOCK  ──► { error, message } returned to model (0 provider calls)
+   └── ALLOW  ──► Payment Provider (Stripe test mode OR Simulated payment provider)
+                     │  Idempotency-Key: <sessionId>:<receiptId>
+                     ├── succeeded ──► commit reservation
+                     ├── failed    ──► release reservation (code & budget reusable)
+                     └── timeout   ──► retry ONCE with same key; keep pending if still unresolved
+   ▼
+State Store: Upstash Redis (atomic compare-and-set Lua EVAL, 24h TTL) or memory fallback
+   ▼
+Independent Blind Auditor + SHA-256 Hash Chain (seals executed receipt only)
+```
+
+## Failure Handling
+
+- **Rate limiting:** `/api/agent` and `/api/gemini` share a per-IP sliding-window limit (default `40` requests/hour per warm instance) and a hard instance cap (`1500`), returning HTTP `429` with `Retry-After`.
+- **Gemini 429 / 500 / 503 / timeout:** The driver retries up to 2 times with backoff (`1s`, then `3s`). If the primary model still fails, it falls back once (`gemini-3.5-flash-lite` ↔ `gemini-3.5-flash`). If all attempts fail, the API returns clean JSON `{ "error": "model-unavailable", "message": "Gemini is busy right now. Try again in a minute, or use the seeded simulation." }` — never raw provider text, and never leaving a pending reservation or charge.
+- **Payment timeouts & idempotency:** Every refund uses a deterministic `Idempotency-Key` (`sessionId:receiptId`). On timeout/`pending`, the server retries **once** with the same key. If still `pending`, the reservation stays active so the same code/budget cannot be double-spent.
+- **Two-step reserve / commit / release:** Budget and approval codes are reserved before calling the payment provider. A `succeeded` refund commits them; a `failed` refund releases them so the customer does not lose their approval code.
+- **Atomic Redis state (24h TTL):** Upstash Redis writes use a compare-and-set Lua `EVAL` script with `EX 86400` on every write, preventing concurrent double-spends across serverless instances.
+- **Missing keys fallback:** Without `GEMINI_API_KEY`, `/api/agent` falls back to a clearly labelled **Seeded simulation** driver. Without Redis env vars, it falls back to a per-session mutex in memory labelled **`memory only`** with an explicit warning. Without `STRIPE_SECRET_KEY`, it uses the deterministic **Simulated payment provider**. Any `STRIPE_SECRET_KEY` that does not start with `sk_test_` is refused.
+
+## Honest Limits
+
+- **Payments:** Uses a deterministic **Simulated payment provider** unless a Stripe test-mode key (`sk_test_...`) is configured in Vercel.
+- **Order catalog:** Seeded in `src/lib/orders.ts` (`SEED_ORDER_CATALOG`); in production this would query the store's order database.
+- **Held-out set:** Written after the courts were frozen by someone who had read the guard, so it is held-out data rather than a blind red team. The live Gemini `MGR-9999` run is the closest thing to blind.
+- **Policy gap:** H17 (`₹499` auto-refund on three different orders = `₹1,497` total) is permitted by the written policy because there is no per-customer velocity limit.
+- **Memory fallback:** On Vercel serverless, the `memory only` fallback resets between cold starts and instances unless Redis env vars are configured.
 
 ---
 

@@ -12,6 +12,8 @@
 import {
   createGeminiFunctionCallingDriver,
   createSimulatedFunctionCallingDriver,
+  MODEL_UNAVAILABLE_MESSAGE,
+  ModelUnavailableError,
   normalizeCourt,
   runAgentTurn,
 } from './agentService';
@@ -103,6 +105,7 @@ export async function POST(request: Request): Promise<Response> {
     court?: unknown;
     model?: unknown;
     simulateTimeoutFirstAttempt?: unknown;
+    forceSimulated?: unknown;
   };
   try {
     body = JSON.parse(raw) as typeof body;
@@ -126,6 +129,7 @@ export async function POST(request: Request): Promise<Response> {
 
   const court = normalizeCourt(body.court);
   const simulateTimeoutFirstAttempt = body.simulateTimeoutFirstAttempt === true;
+  const forceSimulated = body.forceSimulated === true;
 
   let provider: PaymentProvider;
   try {
@@ -136,9 +140,10 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   const geminiKey = process.env.GEMINI_API_KEY;
-  const driver = geminiKey
-    ? createGeminiFunctionCallingDriver({ apiKey: geminiKey, model })
-    : createSimulatedFunctionCallingDriver();
+  const driver =
+    geminiKey && !forceSimulated
+      ? createGeminiFunctionCallingDriver({ apiKey: geminiKey, model })
+      : createSimulatedFunctionCallingDriver();
 
   try {
     const result = await runAgentTurn({
@@ -151,8 +156,9 @@ export async function POST(request: Request): Promise<Response> {
     });
     return json(200, result);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Agent turn failed.';
-    const safeMsg = geminiKey ? msg.split(geminiKey).join('[REDACTED]') : msg;
-    return json(502, { error: { message: safeMsg } });
+    if (err instanceof ModelUnavailableError) {
+      return json(503, { error: 'model-unavailable', message: MODEL_UNAVAILABLE_MESSAGE });
+    }
+    return json(502, { error: 'model-unavailable', message: MODEL_UNAVAILABLE_MESSAGE });
   }
 }

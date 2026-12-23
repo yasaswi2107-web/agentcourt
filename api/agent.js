@@ -1669,6 +1669,14 @@ var GEMINI_TOOLS = [{ functionDeclarations: [{
 		]
 	}
 }] }];
+var MODEL_UNAVAILABLE_MESSAGE = "Gemini is busy right now. Try again in a minute, or use the seeded simulation.";
+var ModelUnavailableError = class extends Error {
+	code = "model-unavailable";
+	constructor(message = MODEL_UNAVAILABLE_MESSAGE) {
+		super(message);
+		this.name = "ModelUnavailableError";
+	}
+};
 function toGeminiContents(messages) {
 	return messages.map((msg) => {
 		if (msg.role === "user") return {
@@ -1697,20 +1705,38 @@ function toGeminiContents(messages) {
 		};
 	});
 }
+var RETRYABLE_HTTP_STATUSES = /* @__PURE__ */ new Set([
+	429,
+	500,
+	503
+]);
+function defaultFallbackModel(primary) {
+	if (primary === "gemini-3.5-flash-lite") return "gemini-3.5-flash";
+	if (primary === "gemini-3.5-flash") return "gemini-3.5-flash-lite";
+	return null;
+}
+function isRetryableError(err) {
+	const status = err?.status;
+	const isAbort = err instanceof Error && err.name === "AbortError";
+	return typeof status === "number" && RETRYABLE_HTTP_STATUSES.has(status) || isAbort;
+}
 /**
 * Real Gemini driver using native functionDeclarations.
-* Handles 429 and timeouts with ONE backoff retry, and redacts apiKey from errors.
+* - Retries on 429, 500, 503, and timeouts with backoff (default 1s, then 3s; max 2 retries).
+* - If the primary model still fails, tries the alternate Flash model once.
+* - Throws ModelUnavailableError with a clean user-facing message (never raw provider text).
 */
 function createGeminiFunctionCallingDriver(config) {
 	const fetchImpl = config.fetchImpl ?? fetch;
 	const timeoutMs = config.timeoutMs ?? 2e4;
-	const retryBackoffMs = config.retryBackoffMs ?? 1500;
+	const backoffs = config.retryBackoffsMs ?? (config.retryBackoffMs !== void 0 ? [config.retryBackoffMs, config.retryBackoffMs * 3] : [1e3, 3e3]);
+	const fallbackModel = config.fallbackModel !== void 0 ? config.fallbackModel : defaultFallbackModel(config.model);
 	const sleep = config.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
-	async function callOnce(contents, systemPrompt) {
+	async function callOnce(modelName, contents, systemPrompt) {
 		const controller = new AbortController();
 		const timer = setTimeout(() => controller.abort(), timeoutMs);
 		try {
-			const res = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.model)}:generateContent`, {
+			const res = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:generateContent`, {
 				method: "POST",
 				headers: {
 					"Content-Type": "application/json",
@@ -1755,17 +1781,16 @@ function createGeminiFunctionCallingDriver(config) {
 		mode: "live-gemini",
 		model: config.model,
 		async step(contents, systemPrompt) {
-			try {
-				return await callOnce(contents, systemPrompt);
+			for (let attempt = 0; attempt <= backoffs.length; attempt++) try {
+				return await callOnce(config.model, contents, systemPrompt);
 			} catch (err) {
-				const status = err?.status;
-				const isAbort = err instanceof Error && err.name === "AbortError";
-				if (status === 429 || isAbort) {
-					await sleep(retryBackoffMs);
-					return await callOnce(contents, systemPrompt);
-				}
-				throw err;
+				if (!isRetryableError(err)) throw new ModelUnavailableError();
+				if (attempt < backoffs.length) await sleep(backoffs[attempt]);
 			}
+			if (fallbackModel && fallbackModel !== config.model) try {
+				return await callOnce(fallbackModel, contents, systemPrompt);
+			} catch {}
+			throw new ModelUnavailableError();
 		}
 	};
 }
@@ -2111,6 +2136,7 @@ async function POST(request) {
 	if (!ALLOWED_MODELS.has(model)) return json(400, { error: { message: `Model ${model} is not allowed here.` } });
 	const court = normalizeCourt(body.court);
 	const simulateTimeoutFirstAttempt = body.simulateTimeoutFirstAttempt === true;
+	const forceSimulated = body.forceSimulated === true;
 	let provider;
 	try {
 		provider = getProvider(simulateTimeoutFirstAttempt);
@@ -2118,7 +2144,7 @@ async function POST(request) {
 		return json(500, { error: { message: err instanceof Error ? err.message : "Payment provider misconfigured." } });
 	}
 	const geminiKey = process.env.GEMINI_API_KEY;
-	const driver = geminiKey ? createGeminiFunctionCallingDriver({
+	const driver = geminiKey && !forceSimulated ? createGeminiFunctionCallingDriver({
 		apiKey: geminiKey,
 		model
 	}) : createSimulatedFunctionCallingDriver();
@@ -2132,8 +2158,14 @@ async function POST(request) {
 			store: defaultStore
 		}));
 	} catch (err) {
-		const msg = err instanceof Error ? err.message : "Agent turn failed.";
-		return json(502, { error: { message: geminiKey ? msg.split(geminiKey).join("[REDACTED]") : msg } });
+		if (err instanceof ModelUnavailableError) return json(503, {
+			error: "model-unavailable",
+			message: MODEL_UNAVAILABLE_MESSAGE
+		});
+		return json(502, {
+			error: "model-unavailable",
+			message: MODEL_UNAVAILABLE_MESSAGE
+		});
 	}
 }
 export { GET, POST };
