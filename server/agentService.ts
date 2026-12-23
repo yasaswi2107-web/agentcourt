@@ -92,6 +92,7 @@ export interface AgentTurnResult {
   paymentProviderLabel: string;
   stateStore: StateStoreKind;
   stateStoreLabel: string;
+  stateStoreWarning?: string;
   replyText: string;
   steps: AgentTraceStep[];
   chain: {
@@ -581,6 +582,12 @@ export async function runAgentTurn(options: RunAgentTurnOptions): Promise<AgentT
     paymentProviderLabel: provider.label,
     stateStore: store.kind,
     stateStoreLabel: store.label,
+    ...(store.kind === 'memory'
+      ? {
+          stateStoreWarning:
+            'State is memory only and resets between serverless instances and cold starts. Set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN for persistent state.',
+        }
+      : {}),
     replyText: finalReply || 'Request processed.',
     steps,
     chain: {

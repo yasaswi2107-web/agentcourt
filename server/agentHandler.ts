@@ -1,18 +1,12 @@
 /**
- * Real refund agent endpoint (Vercel Function).
+ * Real refund agent endpoint (Vercel Function source).
+ *
+ * Bundled by `scripts/build-agent.mjs` into the single self-contained ESM file
+ * `api/agent.js` so Vercel serverless Node ESM never fails on extensionless
+ * relative imports into `../server/*` or `../src/lib/*`.
  *
  * POST /api/agent
  * Body: { sessionId, message, court?, model?, simulateTimeoutFirstAttempt? }
- *
- * - Runs Gemini native function calling (`lookup_order`, `issue_refund`) up to 5 rounds
- *   when GEMINI_API_KEY is set, or falls back to a clearly labelled deterministic
- *   simulated function-calling driver when no key is set.
- * - Every `issue_refund` call is gated by the selected court's server-side guard
- *   (atomic reserve / commit / release) before any payment provider call.
- * - Uses Stripe test mode ONLY when STRIPE_SECRET_KEY starts with `sk_test_`;
- *   otherwise uses the deterministic, idempotent SimulatedPaymentProvider.
- * - Uses Upstash Redis when UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN
- *   are set; otherwise falls back to an atomic in-memory Map ("memory only").
  */
 
 import {
@@ -20,12 +14,12 @@ import {
   createSimulatedFunctionCallingDriver,
   normalizeCourt,
   runAgentTurn,
-} from '../server/agentService';
+} from './agentService';
 import {
   createSimulatedPaymentProvider,
   createStripeTestPaymentProvider,
   type PaymentProvider,
-} from '../server/paymentProvider';
+} from './paymentProvider';
 import {
   ALLOWED_MODELS,
   clientIp,
@@ -33,8 +27,8 @@ import {
   DEFAULT_MODEL,
   HOSTED_LIMIT,
   MAX_BODY_BYTES,
-} from '../server/rateLimit';
-import { createDefaultStateStore } from '../server/stateStore';
+} from './rateLimit';
+import { createDefaultStateStore } from './stateStore';
 
 const rateLimiter = createRateLimiter();
 const defaultStore = createDefaultStateStore();
@@ -80,6 +74,9 @@ export async function GET(): Promise<Response> {
     paymentProviderLabel: stripeIsTest ? 'Stripe test mode' : 'Simulated payment provider',
     stateStore: hasRedis ? 'redis' : 'memory',
     stateStoreLabel: hasRedis ? 'Upstash Redis' : 'memory only',
+    stateStoreWarning: hasRedis
+      ? null
+      : 'In-memory store resets between serverless instances and cold starts. Set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN for persistent state.',
     models: [...ALLOWED_MODELS],
     limitPerHour: HOSTED_LIMIT,
   });
