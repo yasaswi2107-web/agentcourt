@@ -5,13 +5,15 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build:agent": "node scripts/build-agent.mjs",
+    "build": "tsc -b && vite build && node scripts/build-agent.mjs",
     "lint": "oxlint",
     "preview": "vite preview",
     "verify": "node scripts/verify.mjs",
     "example:guard": "node examples/tool-guard.example.ts",
     "heldout": "node scripts/verify.mjs --heldout",
-    "test:codegen": "node --test scripts/codegen-paise.test.mjs"
+    "test:codegen": "node --test scripts/codegen-paise.test.mjs",
+    "test:agent": "node --test scripts/agent-server.test.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",
