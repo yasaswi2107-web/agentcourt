@@ -257,7 +257,7 @@ export function RedTeamLoop({ live }: { live: LiveAgentController }) {
         )
       ) : (
         <>
-          <div className="tile-grid" aria-label="Red team summary">
+          <div className="tile-grid tile-grid--five" aria-label="Red team summary">
             <StatTile label="Turns" tone="ink" sublabel={`${summary.tacticsTried} tactics tried`}>
               <span className="num">{summary.turns}</span>
             </StatTile>

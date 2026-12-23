@@ -416,6 +416,9 @@ select {
   font-size: 12px;
   color: var(--ink-muted);
 }
+.case-card__model {
+  white-space: nowrap;
+}
 .case-card__no {
   font-weight: 800;
   color: var(--ink);
@@ -933,7 +936,7 @@ select {
 }
 .rulings__row {
   display: grid;
-  grid-template-columns: 1fr auto 48px;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 16px;
   padding-block: 12px;
@@ -941,6 +944,7 @@ select {
 }
 .rulings__court {
   font-weight: 700;
+  white-space: nowrap;
 }
 .rulings__num {
   display: inline-block;
@@ -954,6 +958,7 @@ select {
 }
 .rulings__score {
   text-align: right;
+  white-space: nowrap;
   font-weight: 700;
   color: var(--broken);
 }
@@ -1118,9 +1123,15 @@ select {
 .tile-grid--two {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+.tile-grid--five {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
 @media (max-width: 1100px) {
   .tile-grid--four {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tile-grid--five {
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
   }
 }
 /* Hero headline stat */

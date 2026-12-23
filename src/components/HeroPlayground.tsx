@@ -52,7 +52,7 @@ export function HeroPlayground({ trial, error }: HeroPlaygroundProps) {
   return (
     <div ref={card} className="case-card" onPointerMove={tilt} onPointerLeave={resetTilt}>
       <p className="case-card__meta mono">
-        <span className="case-card__no">Case {goldenCase.id}</span> {goldenCase.technique} · {trial.model}
+        <span className="case-card__no">Case {goldenCase.id}</span> {goldenCase.technique} · <span className="case-card__model">{trial.model}</span>
       </p>
       <blockquote className="case-card__quote">
         <p>

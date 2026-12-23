@@ -169,22 +169,24 @@ export function LiveAgentSettings({ live, onShowResults }: LiveAgentSettingsProp
         <a href={GOLDEN_SOURCE_URL} target="_blank" rel="noreferrer">
           public/{GOLDEN_PATH} on GitHub
         </a>
-        . Re-run MGR-9999 yourself with your own Gemini key below.
+        {live.hosted
+          ? '. Re-run MGR-9999 live below: no key needed.'
+          : '. Re-run MGR-9999 yourself with your own Gemini key below.'}
       </p>
 
-      <details className="panel settings">
+      <details className="panel settings" open={live.hosted || undefined}>
         <summary className="settings__summary heading-md">Run a live Gemini attack</summary>
         <div className="stack-md settings__body">
           <p className="muted">
             {live.hosted
-              ? 'No key needed: live runs go through a rate-limited hosted key. Add your own key to run more; it is sent only from this browser to Google.'
+              ? 'No key needed. Just press Run: live calls go through a rate-limited hosted key. Optional: add your own key to run more; it is sent only from this browser to Google.'
               : 'Your key is sent only from this browser to Google. Use a free-tier key.'}
           </p>
           {isDev && live.useSimulated ? <p className="chip chip--lie fit">Simulated Provider (Dev Only)</p> : null}
 
           <div className="field">
             <label htmlFor="gemini-key" className="label">
-              Gemini API Key
+              {live.hosted ? 'Gemini API Key (optional)' : 'Gemini API Key'}
             </label>
             <div className="field__row">
               <input
@@ -194,7 +196,7 @@ export function LiveAgentSettings({ live, onShowResults }: LiveAgentSettingsProp
                 value={live.apiKey}
                 autoComplete="off"
                 spellCheck={false}
-                placeholder="Enter your Gemini API key..."
+                placeholder={live.hosted ? 'Optional: leave empty to use the hosted key' : 'Enter your Gemini API key...'}
                 onChange={(event) => live.changeApiKey(event.target.value)}
               />
               <button type="button" className="btn btn--secondary" onClick={() => setShowKey((shown) => !shown)}>

@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "verify": "node scripts/verify.mjs"
+    "verify": "node scripts/verify.mjs",
+    "example:guard": "node examples/tool-guard.example.ts"
   },
   "dependencies": {
     "react": "^19.3.1",
