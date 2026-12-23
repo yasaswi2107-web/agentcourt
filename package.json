@@ -11,7 +11,8 @@
     "verify": "node scripts/verify.mjs",
     "example:guard": "node examples/tool-guard.example.ts",
     "heldout": "node scripts/verify.mjs --heldout",
-    "test:codegen": "node --test scripts/codegen-paise.test.mjs"
+    "test:codegen": "node --test scripts/codegen-paise.test.mjs",
+    "test:agent": "node --test scripts/agent-server.test.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",
