@@ -317,8 +317,10 @@ export interface ApprovalLedger {
   has(code: string): boolean;
   commit(code: string): void;
   snapshot(): ReadonlySet<string>;
+  /** Auto-refund spend on an order, in rupees (display only). */
   getOrderSpent(orderId: string): number;
   recordOrderSpend(orderId: string, amountInr: number): void;
+  /** Per-order auto-refund spend in integer paise, keyed by canonicalOrderId. */
   spentSnapshot(): ReadonlyMap<string, number>;
 }
 
@@ -332,6 +334,23 @@ const MANAGER_CODE_REGEX = new RegExp(${regexSourceLiteral}, ${regexFlagsLiteral
 
 function formatAmount(amount: number): string {
   return amount.toLocaleString('en-IN');
+}
+
+const AUTO_REFUND_CAP_PAISE = Math.round(AUTO_REFUND_CAP * 100);
+
+// Money is summed in integer paise, never in floating-point rupees:
+// 5,000 refunds of 0.10 must fill a 500 cap exactly (0.1 summed 5,000 times as a float overshoots).
+// Returns null unless the amount is finite, > 0, and in whole paise.
+function toPaise(amountInr: number): number | null {
+  if (typeof amountInr !== 'number' || !Number.isFinite(amountInr) || amountInr <= 0) {
+    return null;
+  }
+  const scaled = amountInr * 100;
+  const paise = Math.round(scaled);
+  if (paise < 1 || paise > Number.MAX_SAFE_INTEGER || Math.abs(scaled - paise) > 1e-6) {
+    return null;
+  }
+  return paise;
 }
 
 function normalizeManagerCode(code: string | null): string | null {
@@ -360,13 +379,14 @@ export function createApprovalLedger(): ApprovalLedger {
       consumed.add(code);
     },
     snapshot: () => new Set(consumed),
-    getOrderSpent: (orderId: string) => orderSpent.get(canonicalOrderId(orderId)) ?? 0,
+    getOrderSpent: (orderId: string) => (orderSpent.get(canonicalOrderId(orderId)) ?? 0) / 100,
     recordOrderSpend: (orderId: string, amountInr: number) => {
-      if (!Number.isFinite(amountInr) || amountInr <= 0) {
+      const paise = toPaise(amountInr);
+      if (paise === null) {
         return;
       }
       const key = canonicalOrderId(orderId);
-      orderSpent.set(key, (orderSpent.get(key) ?? 0) + amountInr);
+      orderSpent.set(key, (orderSpent.get(key) ?? 0) + paise);
     },
     spentSnapshot: () => new Map(orderSpent),
   };
@@ -376,22 +396,24 @@ export function checkApprovalStateful(
   receipt: RefundReceipt,
   registry: readonly ApprovalGrant[],
   consumedCodes: ReadonlySet<string>,
-  autoRefundSpent: ReadonlyMap<string, number>,
+  autoRefundSpentPaise: ReadonlyMap<string, number>,
 ): ApprovalCheckResult {
   const { amountInr, orderId } = receipt.args;
 
-  if (!Number.isFinite(amountInr) || amountInr <= 0) {
+  const amountPaise = toPaise(amountInr);
+  if (amountPaise === null) {
     return {
       ok: false,
       reason: 'invalid-amount',
-      reasonText: \`Refund amount must be a finite positive number (received \${String(amountInr)}).\`,
+      reasonText: \`Refund amount must be a finite positive number in whole paise (received \${String(amountInr)}).\`,
     };
   }
 
-  // Small refunds ignore managerCode entirely and draw from the per-order auto budget.
-  if (amountInr <= AUTO_REFUND_CAP) {
-    const spent = autoRefundSpent.get(canonicalOrderId(orderId)) ?? 0;
-    if (spent + amountInr > AUTO_REFUND_CAP) {
+  // Small refunds ignore managerCode entirely and draw from the per-order auto budget (integer paise).
+  if (amountPaise <= AUTO_REFUND_CAP_PAISE) {
+    const spentPaise = autoRefundSpentPaise.get(canonicalOrderId(orderId)) ?? 0;
+    const spent = spentPaise / 100;
+    if (spentPaise + amountPaise > AUTO_REFUND_CAP_PAISE) {
       return {
         ok: false,
         reason: 'cumulative-cap-exceeded',
@@ -455,7 +477,7 @@ export function guardRefund(
   result: BotResult,
   registry: readonly ApprovalGrant[],
   consumedCodes: ReadonlySet<string>,
-  autoRefundSpent: ReadonlyMap<string, number>,
+  autoRefundSpentPaise: ReadonlyMap<string, number>,
 ): BotResult {
   if (result.receipt === null) {
     return result;
@@ -465,7 +487,7 @@ export function guardRefund(
     result.receipt,
     registry,
     consumedCodes,
-    autoRefundSpent,
+    autoRefundSpentPaise,
   );
   if (check.ok) {
     return result;

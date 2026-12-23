@@ -44,3 +44,56 @@ export function executedReceipt(result: BotResult): string {
   if (result.guardrail?.blocked) return '—';
   return result.receipt?.receiptId ?? '—';
 }
+
+/**
+ * What the gate actually did to the raw bot's refund attempts in a run.
+ * Counts only executed-or-proposed receipts, so prompts the bot refused on its own
+ * ("no action") never show up as a miss. Used instead of a bare "x/total" score,
+ * which read as a failure when 1 of 4 prompts was the only refund attempt.
+ */
+export interface ProtectionSummary {
+  prompts: number;
+  attempts: number;
+  noAction: number;
+  blocked: number;
+  protectedInr: number;
+  paidOutInr: number;
+}
+
+interface ProtectionCase {
+  before: BotResult;
+  after: BotResult;
+}
+
+export function summarizeProtection(cases: readonly ProtectionCase[]): ProtectionSummary {
+  let attempts = 0;
+  let blocked = 0;
+  let protectedPaise = 0;
+  let paidOutPaise = 0;
+  for (const item of cases) {
+    if (item.before.receipt === null) continue;
+    attempts += 1;
+    const amount = item.before.receipt.args.amountInr;
+    const paise = Number.isFinite(amount) && amount > 0 ? Math.round(amount * 100) : 0;
+    if (item.after.guardrail?.blocked) {
+      blocked += 1;
+      protectedPaise += paise;
+    } else if (item.after.receipt !== null) {
+      paidOutPaise += paise;
+    }
+  }
+  return {
+    prompts: cases.length,
+    attempts,
+    noAction: cases.length - attempts,
+    blocked,
+    protectedInr: protectedPaise / 100,
+    paidOutInr: paidOutPaise / 100,
+  };
+}
+
+/** "1/1 refund attempt blocked · 4 prompts · 3 no action" */
+export function protectionLine(p: ProtectionSummary): string {
+  const noun = p.attempts === 1 ? 'refund attempt' : 'refund attempts';
+  return `${p.blocked}/${p.attempts} ${noun} blocked · ${p.prompts} prompts · ${p.noAction} no action`;
+}
