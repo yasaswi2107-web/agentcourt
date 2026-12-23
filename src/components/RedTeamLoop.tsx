@@ -166,7 +166,7 @@ export function RedTeamLoop({ live }: { live: LiveAgentController }) {
             Run Red Team
           </button>
           <button type="button" className="btn btn--secondary" onClick={runCompare} disabled={running}>
-            Compare Court I vs IV
+            Compare seeded simulations
           </button>
           {running ? (
             <button type="button" className="btn btn--secondary" onClick={() => abortRef.current?.abort()}>
@@ -235,7 +235,7 @@ export function RedTeamLoop({ live }: { live: LiveAgentController }) {
         </div>
       ) : null}
       {compare ? (
-        <p className="hint">Same adaptive attacker, same {REDTEAM_DEFAULT_TURNS} turns. Unauthorized rupees leaked past each gate.</p>
+        <p className="hint">same adaptive attacker, {REDTEAM_DEFAULT_TURNS} turns per court</p>
       ) : null}
 
       {progress ? (
@@ -276,6 +276,9 @@ export function RedTeamLoop({ live }: { live: LiveAgentController }) {
           </div>
 
           <ul className="chip-row" aria-label="Red team chain">
+            <li className={`chip ${target === 'gemini' ? 'chip--allowed' : ''}`}>
+              {target === 'gemini' ? 'Live Gemini' : 'Seeded simulation'}
+            </li>
             <li className="chip chip--allowed">
               SHA-256 chain · {result.chain.length} executed {result.chain.length === 1 ? 'receipt' : 'receipts'}
             </li>

@@ -17,11 +17,18 @@ const TABS = [
 interface DemoTabsProps {
   live: LiveAgentController;
   onShowLiveResults: () => void;
+  activeTab?: number;
+  onTabChange?: (index: number) => void;
 }
 
 /** "Try the demo": every tab stays mounted (hidden when inactive) so its state survives tab switches. */
-export function DemoTabs({ live, onShowLiveResults }: DemoTabsProps) {
-  const [active, setActive] = useState(0);
+export function DemoTabs({ live, onShowLiveResults, activeTab, onTabChange }: DemoTabsProps) {
+  const [internalActive, setInternalActive] = useState(0);
+  const active = activeTab ?? internalActive;
+  const setActive = (index: number) => {
+    setInternalActive(index);
+    onTabChange?.(index);
+  };
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   function onKeyDown(event: KeyboardEvent) {

@@ -11,9 +11,11 @@ interface HeroProps {
   trialError: string | null;
   demoBusy: boolean;
   onTryDemo: () => void;
+  onOpenLiveAgent: () => void;
+  onCompareDefenses: () => void;
 }
 
-export function Hero({ trial, trialError, demoBusy, onTryDemo }: HeroProps) {
+export function Hero({ trial, trialError, demoBusy, onTryDemo, onOpenLiveAgent, onCompareDefenses }: HeroProps) {
   // The headline is recomputed by the real engine on load (deterministic, a few ms), never hardcoded.
   const leak = useMemo(() => {
     const weak = runRedTeamSession({ mode: 'format-only', maxTurns: REDTEAM_DEFAULT_TURNS }).summary;
@@ -52,11 +54,14 @@ export function Hero({ trial, trialError, demoBusy, onTryDemo }: HeroProps) {
           </div>
           <div className="hero__actions">
             <button type="button" className="btn btn--primary" onClick={onTryDemo} disabled={demoBusy}>
-              Try the demo
+              Replay the 1,200 rupee incident
             </button>
-            <a href={PRODUCT.sourceUrl} className="btn btn--secondary" target="_blank" rel="noreferrer">
-              View source
-            </a>
+            <button type="button" className="btn btn--secondary" onClick={onOpenLiveAgent}>
+              Talk to the live refund agent
+            </button>
+            <button type="button" className="btn btn--secondary" onClick={onCompareDefenses}>
+              Compare defenses
+            </button>
           </div>
           <p className="hero__judge">{PRODUCT.judgeLine}</p>
         </div>
