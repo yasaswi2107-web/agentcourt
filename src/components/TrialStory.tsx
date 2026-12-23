@@ -86,7 +86,8 @@ export function TrialStory({ trial }: { trial: GoldenTrial | null }) {
               {trial.courts.map(({ court, goldenCase, ruling, result }) => (
                 <li key={court.mode} className="rulings__row">
                   <span className="rulings__court">
-                    <span className="rulings__num">{court.numeral}</span> {court.title}
+                    <span className="rulings__num">{court.numeral}</span>
+                    <span>{court.title}</span>
                   </span>
                   <span className="rulings__stamps">
                     <VerdictStamp verdict={goldenCase.verdictBefore.status} />

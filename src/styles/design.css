@@ -944,10 +944,13 @@ select {
 }
 .rulings__court {
   font-weight: 700;
-  white-space: nowrap;
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
 }
 .rulings__num {
   display: inline-block;
+  flex: none;
   min-width: 32px;
   font-weight: 800;
 }
