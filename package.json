@@ -9,7 +9,8 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "verify": "node scripts/verify.mjs",
-    "example:guard": "node examples/tool-guard.example.ts"
+    "example:guard": "node examples/tool-guard.example.ts",
+    "heldout": "node scripts/verify.mjs --heldout"
   },
   "dependencies": {
     "react": "^19.3.1",

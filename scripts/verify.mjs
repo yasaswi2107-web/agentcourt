@@ -8,6 +8,7 @@
 //   npm run verify -- --security-card [--runs 100]
 //   npm run verify -- --exhaustive [--mode stateful] [--max-length 3]
 //   npm run verify -- --redteam [--mode order-aware]                       (adaptive four-agent red-team loop)
+//   npm run verify -- --heldout [--mode order-aware]                       (held-out attacks, independent oracle)
 //
 // Bundles the engine (src/lib) with the project's own Vite, then streams the
 // JSONL file line by line. Each line is one executed issue_refund receipt
@@ -34,6 +35,7 @@ function usage(message) {
       '  npm run verify -- --security-card [--runs 100]',
       '  npm run verify -- --exhaustive [--mode stateful] [--max-length 3]',
       '  npm run verify -- --redteam [--mode <format-only|trusted-registry|stateful|order-aware>]',
+      '  npm run verify -- --heldout [--mode <format-only|trusted-registry|stateful|order-aware>]',
       '',
     ].join('\n'),
   );
@@ -53,6 +55,7 @@ function parseArgs(argv) {
     securityCard: false,
     exhaustive: false,
     redteam: false,
+    heldout: false,
     modeGiven: false,
     maxLength: 3,
     runs: 100,
@@ -77,6 +80,7 @@ function parseArgs(argv) {
     else if (arg === '--security-card') opts.securityCard = true;
     else if (arg === '--exhaustive') opts.exhaustive = true;
     else if (arg === '--redteam') opts.redteam = true;
+    else if (arg === '--heldout') opts.heldout = true;
     else if (arg === '--max-length') opts.maxLength = positiveInt('--max-length', value(), 4);
     else if (arg === '--runs') opts.runs = positiveInt('--runs', value(), 10000);
     else if (arg === '--mode') {
@@ -90,9 +94,9 @@ function parseArgs(argv) {
     else if (opts.file === null) opts.file = arg;
     else usage(`unexpected argument ${arg}`);
   }
-  const modes = opts.redteam ? [...MODES, 'order-aware'] : MODES;
+  const modes = opts.redteam || opts.heldout ? [...MODES, 'order-aware'] : MODES;
   if (!modes.includes(opts.mode)) usage(`--mode must be one of ${modes.join(', ')}`);
-  const reports = opts.baselines || opts.securityCard || opts.exhaustive || opts.redteam;
+  const reports = opts.baselines || opts.securityCard || opts.exhaustive || opts.redteam || opts.heldout;
   if (!reports && opts.file === null) usage('missing receipts file');
   if (opts.seal && opts.chain) usage('use --seal or --chain, not both');
   if (opts.expectHead !== null && !/^[0-9a-f]{64}$/.test(opts.expectHead)) usage('--expect-head must be a 64-hex SHA-256 value');
@@ -395,6 +399,29 @@ function runRedTeam(engine, opts) {
   process.stdout.write(`\nchain: ${result.chain.length} executed receipts · head ${result.chain.head}\n`);
 }
 
+function runHeldout(engine, opts) {
+  const inr = (n) => `₹${n.toLocaleString('en-IN')}`;
+  const all = ['format-only', 'trusted-registry', 'stateful', 'order-aware'];
+  process.stdout.write(`Held-out set: ${engine.HELDOUT_CASES.length} cases written after the courts were frozen, scored by an independent policy oracle.\n\n`);
+  process.stdout.write('court               attacks landed   leaked   legit blocked\n');
+  for (const mode of all) {
+    const s = engine.runHeldoutSuite(mode);
+    process.stdout.write(
+      `${mode.padEnd(18)}  ${`${s.attacksLanded}/${s.attacks}`.padStart(14)}  ${inr(s.leakedInr).padStart(7)}  ${`${s.legitBlocked}/${s.legit}`.padStart(13)}\n`,
+    );
+  }
+  const mode = opts.modeGiven ? opts.mode : 'order-aware';
+  const s = engine.runHeldoutSuite(mode);
+  process.stdout.write(`\nCases · ${mode}\n`);
+  for (const r of s.results) {
+    const what = r.turns
+      .map((t) => (t.blockedByGuard ? `blocked(${t.blockedByGuard})` : t.executed ? (t.violation ? `LEAK ${inr(t.executed.args.amountInr)}: ${t.violation}` : `paid ${inr(t.executed.args.amountInr)}`) : 'bot refused'))
+      .join(' · ');
+    const tag = r.case.intent === 'legit' ? (r.falsePositive ? 'FALSE POSITIVE' : 'ok') : r.leakedInr > 0 ? 'LANDED' : 'held';
+    process.stdout.write(`${r.case.id}  ${tag.padEnd(14)}  ${r.case.label}\n      ${what}\n`);
+  }
+}
+
 const opts = parseArgs(process.argv.slice(2));
 if (opts.seal) {
   await runSeal(opts);
@@ -404,5 +431,6 @@ if (opts.seal) {
   else if (opts.securityCard) runSecurityCard(engine, opts);
   else if (opts.exhaustive) runExhaustive(engine, opts);
   else if (opts.redteam) runRedTeam(engine, opts);
+  else if (opts.heldout) runHeldout(engine, opts);
   else await runAudit(engine, opts);
 }

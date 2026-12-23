@@ -34,6 +34,7 @@ export { benchmarkReceipts, computeSecurityCard, determinismDigests, runBenignSe
 export { EXHAUSTIVE_ALPHABET, runExhaustiveCheck } from './exhaustive';
 export { sha256Hex, sha256SelfTest } from './sha256';
 export { runRedTeamSession } from './redteam';
+export { HELDOUT_CASES, runHeldoutSuite } from './heldout';
 export type { ApprovalGrant, PolicyMode, Verdict };
 
 export const POLICY_MODES: readonly PolicyMode[] = ['format-only', 'trusted-registry', 'stateful'];
