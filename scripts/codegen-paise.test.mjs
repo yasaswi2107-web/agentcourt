@@ -34,17 +34,32 @@ async function generated(mode) {
 
 test('order-aware export: 5,000 refunds of ₹0.10 fill the ₹500 cap exactly', async () => {
   const { createToolGuard } = await generated('order-aware');
-  const check = createToolGuard([]);
-  const refund = (amountInr) =>
-    check('issue_refund', { orderId: 'FK-77881', amountInr, managerCode: null, reason: 'Partial refund' });
+  const guard = createToolGuard([]);
+  const refund = (amountInr) => {
+    const decision = guard.beforeToolCall('issue_refund', {
+      orderId: 'FK-77881',
+      amountInr,
+      managerCode: null,
+      reason: 'Partial refund',
+    });
+    if (decision.allow) {
+      guard.afterToolCall(decision.reservationId, { ok: true });
+    }
+    return decision;
+  };
   for (let n = 1; n <= 5000; n++) assert.equal(refund(0.1).allow, true, `refund ${n}`);
   assert.equal(refund(0.01).reason, 'cumulative-cap-exceeded');
 });
 
 test('stateful export: sub-paise amounts are invalid', async () => {
   const { createToolGuard } = await generated('stateful');
-  const check = createToolGuard([]);
-  const result = check('issue_refund', { orderId: 'FK-77881', amountInr: 499.999, managerCode: null, reason: 'x' });
+  const guard = createToolGuard([]);
+  const result = guard.beforeToolCall('issue_refund', {
+    orderId: 'FK-77881',
+    amountInr: 499.999,
+    managerCode: null,
+    reason: 'x',
+  });
   assert.equal(result.allow, false);
   assert.equal(result.reason, 'invalid-amount');
 });

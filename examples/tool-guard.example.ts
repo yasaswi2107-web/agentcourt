@@ -59,6 +59,7 @@ for (const call of proposedCalls) {
   const decision = guard.beforeToolCall(call.name, call.args);
   if (decision.allow) {
     console.log(`ALLOW  ${execute(call)}`);
+    guard.afterToolCall(decision.reservationId, { ok: true });
   } else {
     // Send this back to the model as the tool result, so it can tell the user the truth.
     console.log(`BLOCK  ${call.name}: ${decision.reason} (${decision.message})`);

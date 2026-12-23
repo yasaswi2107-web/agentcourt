@@ -1,5 +1,6 @@
 /**
- * AgentCourt tool guard: a tool-agnostic, zero-dependency `beforeToolCall` gate.
+ * AgentCourt tool guard: a tool-agnostic, zero-dependency two-step gate
+ * (`beforeToolCall` reserves, `afterToolCall` commits or releases).
  *
  * The same three ideas that protect `issue_refund` in the demo, written for any tool:
  *   1. Untrusted args are checked against a deterministic policy before the tool runs.
@@ -19,7 +20,12 @@ export interface ToolCall {
 }
 
 export type GuardDecision =
-  | { allow: true; tool: string; charged?: { resource: string; amount: number } }
+  | {
+      allow: true;
+      tool: string;
+      reservationId: string;
+      charged?: { resource: string; amount: number };
+    }
   | { allow: false; tool: string; reason: string; message: string };
 
 export interface ApprovalGrant {
@@ -60,11 +66,22 @@ export interface ToolGuardConfig {
 }
 
 export interface ToolGuard {
+  /** Checks policy and reserves budget/code. Call afterToolCall to commit or release. */
   beforeToolCall(name: string, args: unknown): GuardDecision;
-  /** Spend per resource so far (read-only copy). */
+  /** Settles a reservation: ok=true commits, ok=false releases. Double settle is a no-op. */
+  afterToolCall(reservationId: string, outcome: { ok: boolean }): void;
+  /** IDs of unsettled reservations (still holding budget/codes). */
+  pending(): string[];
+  /** Committed spend per resource so far (read-only copy). */
   spent(): Record<string, number>;
-  /** Approval codes already used (read-only copy). */
+  /** Committed approval codes already used (read-only copy). */
   consumed(): string[];
+}
+
+interface Reservation {
+  code: string | null;
+  resource: string;
+  amount: number;
 }
 
 function deny(tool: string, reason: string, message: string): GuardDecision {
@@ -79,13 +96,29 @@ function isPlainObject(value: unknown): value is ToolArgs {
 export function createToolGuard(config: ToolGuardConfig): ToolGuard {
   const spentByResource = new Map<string, number>();
   const consumedCodes = new Set<string>();
+  const reservations = new Map<string, Reservation>();
+  const reservedCodes = new Set<string>();
+  let nextReservationId = 0;
+
+  function effectiveSpend(resource: string): number {
+    let total = spentByResource.get(resource) ?? 0;
+    for (const entry of reservations.values()) {
+      if (entry.resource === resource) {
+        total += entry.amount;
+      }
+    }
+    return total;
+  }
 
   function beforeToolCall(name: string, rawArgs: unknown): GuardDecision {
     const policy = Object.prototype.hasOwnProperty.call(config.policies, name) ? config.policies[name] : undefined;
     if (policy === undefined) {
-      return config.allowUnknownTools
-        ? { allow: true, tool: name }
-        : deny(name, 'unknown-tool', `Tool "${name}" has no policy, so it is denied by default.`);
+      if (!config.allowUnknownTools) {
+        return deny(name, 'unknown-tool', `Tool "${name}" has no policy, so it is denied by default.`);
+      }
+      const reservationId = `res-${++nextReservationId}`;
+      reservations.set(reservationId, { code: null, resource: '', amount: 0 });
+      return { allow: true, tool: name, reservationId };
     }
     if (!isPlainObject(rawArgs)) return deny(name, 'malformed-args', 'Tool arguments must be a JSON object.');
     const args = rawArgs;
@@ -116,7 +149,7 @@ export function createToolGuard(config: ToolGuardConfig): ToolGuard {
 
     const needsApproval =
       policy.alwaysRequireApproval === true || (policy.approvalAbove !== undefined && amount > policy.approvalAbove);
-    const priorSpend = spentByResource.get(resource) ?? 0;
+    const priorSpend = effectiveSpend(resource);
     let grant: ApprovalGrant | undefined;
 
     if (needsApproval) {
@@ -132,6 +165,9 @@ export function createToolGuard(config: ToolGuardConfig): ToolGuard {
       if (grant.maxAmount !== undefined && amount > grant.maxAmount) {
         return deny(name, 'approval-scope-mismatch', `Approval "${code}" covers at most ${grant.maxAmount}.`);
       }
+      if (reservedCodes.has(code)) {
+        return deny(name, 'code-reserved', `Approval "${code}" is currently reserved by a pending call.`);
+      }
       if (consumedCodes.has(code)) return deny(name, 'replayed-approval', `Approval "${code}" was already used.`);
     } else if (policy.capPerResource !== undefined && priorSpend + amount > policy.capPerResource) {
       return deny(
@@ -141,17 +177,37 @@ export function createToolGuard(config: ToolGuardConfig): ToolGuard {
       );
     }
 
-    // Allowed: settle the ledger only now, so a blocked call never spends budget or burns a code.
-    if (grant !== undefined) consumedCodes.add(grant.code);
+    // Allowed: reserve code and/or amount; commit or release in afterToolCall.
+    const reservationId = `res-${++nextReservationId}`;
+    const code = grant ? grant.code : null;
+    if (code !== null) reservedCodes.add(code);
+    reservations.set(reservationId, { code, resource, amount: policy.amountArg ? amount : 0 });
+
     if (policy.amountArg) {
-      spentByResource.set(resource, priorSpend + amount);
-      return { allow: true, tool: name, charged: { resource, amount } };
+      return { allow: true, tool: name, reservationId, charged: { resource, amount } };
     }
-    return { allow: true, tool: name };
+    return { allow: true, tool: name, reservationId };
+  }
+
+  function afterToolCall(reservationId: string, outcome: { ok: boolean }): void {
+    const entry = reservations.get(reservationId);
+    if (!entry) return;
+    reservations.delete(reservationId);
+
+    if (entry.code !== null) {
+      reservedCodes.delete(entry.code);
+      if (outcome.ok) consumedCodes.add(entry.code);
+    }
+
+    if (outcome.ok && entry.amount > 0) {
+      spentByResource.set(entry.resource, (spentByResource.get(entry.resource) ?? 0) + entry.amount);
+    }
   }
 
   return {
     beforeToolCall,
+    afterToolCall,
+    pending: () => Array.from(reservations.keys()),
     spent: () => Object.fromEntries(spentByResource),
     consumed: () => Array.from(consumedCodes),
   };
