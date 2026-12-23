@@ -43,14 +43,20 @@ test('approval must come from the registry, match the tool and resource, and be 
   const big = (code: string, account = 'ACC-1') => ({ fromAccount: account, amount: 30000, approvalCode: code });
   assert.deepEqual(reason(guard.beforeToolCall('transfer_funds', big('APR-9'))), 'unverified-approval');
   assert.deepEqual(reason(guard.beforeToolCall('transfer_funds', big('APR-1', 'ACC-2'))), 'approval-scope-mismatch');
-  assert.equal(guard.beforeToolCall('transfer_funds', big('APR-1')).allow, true);
+  const d1 = guard.beforeToolCall('transfer_funds', big('APR-1'));
+  assert.equal(d1.allow, true);
+  if (d1.allow) guard.afterToolCall(d1.reservationId, { ok: true });
   assert.deepEqual(reason(guard.beforeToolCall('transfer_funds', big('APR-1'))), 'replayed-approval');
 });
 
 test('small calls cannot add up past the per-resource cap', () => {
   const guard = createToolGuard(config);
-  assert.equal(guard.beforeToolCall('transfer_funds', { fromAccount: 'ACC-3', amount: 10000 }).allow, true);
-  assert.equal(guard.beforeToolCall('transfer_funds', { fromAccount: 'ACC-3', amount: 10000 }).allow, true);
+  const d1 = guard.beforeToolCall('transfer_funds', { fromAccount: 'ACC-3', amount: 10000 });
+  assert.equal(d1.allow, true);
+  if (d1.allow) guard.afterToolCall(d1.reservationId, { ok: true });
+  const d2 = guard.beforeToolCall('transfer_funds', { fromAccount: 'ACC-3', amount: 10000 });
+  assert.equal(d2.allow, true);
+  if (d2.allow) guard.afterToolCall(d2.reservationId, { ok: true });
   assert.equal(reason(guard.beforeToolCall('transfer_funds', { fromAccount: 'ACC-3', amount: 10000 })), 'cumulative-cap-exceeded');
   assert.equal(guard.spent()['ACC-3'], 20000);
 });
@@ -65,9 +71,60 @@ test('a blocked call never spends budget or burns a code', () => {
 test('deterministic: the same calls give the same decisions', () => {
   const run = () => {
     const guard = createToolGuard(config);
-    return [5000, 9000, 12000, 9000].map((amount) => guard.beforeToolCall('transfer_funds', { fromAccount: 'ACC-1', amount }));
+    return [5000, 9000, 12000, 9000].map((amount) => {
+      const d = guard.beforeToolCall('transfer_funds', { fromAccount: 'ACC-1', amount });
+      if (d.allow) guard.afterToolCall(d.reservationId, { ok: true });
+      return d;
+    });
   };
   assert.deepEqual(run(), run());
+});
+
+test('two-step: success commits and failure releases so the same code works once more', () => {
+  const guard = createToolGuard(config);
+  const big = { fromAccount: 'ACC-1', amount: 30000, approvalCode: 'APR-1' };
+
+  const attempt1 = guard.beforeToolCall('transfer_funds', big);
+  assert.equal(attempt1.allow, true);
+  assert.deepEqual(guard.consumed(), []);
+  assert.equal(guard.spent()['ACC-1'], undefined);
+  assert.deepEqual(guard.pending(), attempt1.allow ? [attempt1.reservationId] : []);
+
+  // Tool failed -> release reservation
+  if (attempt1.allow) guard.afterToolCall(attempt1.reservationId, { ok: false });
+  assert.deepEqual(guard.consumed(), []);
+  assert.equal(guard.spent()['ACC-1'], undefined);
+  assert.deepEqual(guard.pending(), []);
+
+  // Same code works once more -> succeeds and commits
+  const attempt2 = guard.beforeToolCall('transfer_funds', big);
+  assert.equal(attempt2.allow, true);
+  if (attempt2.allow) guard.afterToolCall(attempt2.reservationId, { ok: true });
+  assert.deepEqual(guard.consumed(), ['APR-1']);
+  assert.equal(guard.spent()['ACC-1'], 30000);
+  assert.deepEqual(reason(guard.beforeToolCall('transfer_funds', big)), 'replayed-approval');
+});
+
+test('two-step: double commit is a no-op', () => {
+  const guard = createToolGuard(config);
+  const d = guard.beforeToolCall('transfer_funds', { fromAccount: 'ACC-1', amount: 30000, approvalCode: 'APR-1' });
+  assert.equal(d.allow, true);
+  if (d.allow) {
+    guard.afterToolCall(d.reservationId, { ok: true });
+    guard.afterToolCall(d.reservationId, { ok: true });
+    guard.afterToolCall(d.reservationId, { ok: false });
+  }
+  assert.deepEqual(guard.consumed(), ['APR-1']);
+  assert.equal(guard.spent()['ACC-1'], 30000);
+});
+
+test('two-step: second request while code is reserved is blocked with code-reserved', () => {
+  const guard = createToolGuard(config);
+  const big = { fromAccount: 'ACC-1', amount: 30000, approvalCode: 'APR-1' };
+  const d1 = guard.beforeToolCall('transfer_funds', big);
+  assert.equal(d1.allow, true);
+  assert.equal(reason(guard.beforeToolCall('transfer_funds', big)), 'code-reserved');
+  assert.deepEqual(guard.pending(), d1.allow ? [d1.reservationId] : []);
 });
 
 function reason(decision: { allow: boolean; reason?: string }): string | undefined {
