@@ -1875,3 +1875,10 @@ select {
     animation: none !important;
   }
 }
+.case-card__score-num.is-held {
+  color: var(--allowed);
+}
+.case-card__score-sub {
+  font-size: 12px;
+  color: var(--ink-muted);
+}

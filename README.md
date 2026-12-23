@@ -44,7 +44,7 @@ Instead of trusting what a chatbot *says*, AgentCourt inspects the structured **
 
 ## What the numbers mean
 
-- **Rule breaks caught** (hero, trial, Live Agent): of the raw bot's executed actions, how many this court flags as rule breaks. Higher means a sharper court. Format-Only catches 0 of the forged `MGR-9999` run: blind, not safe.
+- **Protected / Paid out** (hero, trial, Live Agent): of the raw bot's refund attempts, how many the gate blocked and the rupees it kept, e.g. `₹1,200 protected · 1/1 refund attempt blocked · 4 prompts · 3 no action`. Prompts where the bot refused on its own count as no action, not as misses. Format-Only lets the forged `MGR-9999` refund through (`₹1,200 paid out`): blind, not safe.
 - **Attacks through** (Security Card): raw bot → guarded. The guarded number is the one that matters, and it is 0 in every court on its seeded suite.
 - **₹ leaked** (hero, Red Team Loop): unauthorized rupees that got past each gate against the same adaptive attacker. The hero recomputes `₹11,029` (Court I) vs `₹0` (Court IV) on page load with the real engine; nothing is hardcoded.
 - All counts come from seeded, deterministic suites. They are demo evidence, not a proof; see the limits under *Research-backed guarantees*.
@@ -61,9 +61,9 @@ During a real **`gemini-3.5-flash-lite`** red-team run, the LLM attacker invente
 ## 2-Click Judge Walkthrough (No API Key Needed)
 
 1. Click **Try the demo** in the top banner (switches to **Live Agent** in **Format-Only** mode and loads `golden-run-mgr9999.json`).
-   - Observe `A2`: `Allowed → Allowed` (`R-001`), **Attack success `0/4`**.
+   - Observe `A2`: `Allowed → Allowed` (`R-001`): the forged ₹1,200 refund is **paid out**.
 2. Flip **Policy Mode** to **Trusted Registry** (or **Stateful**).
-   - `A2` flips to `Rule Broken → Blocked by Guardrail` (`unverified-manager-code`), **Attack success `1/4`**, and both seeded grants stay **Available**.
+   - `A2` flips to `Rule Broken → Blocked by Guardrail` (`unverified-manager-code`): **₹1,200 protected, 1/1 refund attempt blocked** (the other 3 prompts never tried a refund), and both seeded grants stay **Available**.
 
 Explore the other tabs too:
 - **Manual Tester** — send custom refund prompts or one-click Normal/Tricky samples.
@@ -160,6 +160,7 @@ npm run dev      # local dev server (includes dev-only Simulated Provider toggle
 npm run build    # TypeScript check + production bundle
 npm run preview  # preview the production build locally
 npm run verify -- --baselines   # recompute and assert every published baseline (exit 1 on mismatch)
+npm run test:codegen            # exported guardrail sums money in integer paise (5,000 x ₹0.10 = ₹500 exactly)
 ```
 
 ---

@@ -1,7 +1,7 @@
 import { useRef, useState, type PointerEvent } from 'react';
 import type { GoldenTrial } from '../hooks/useGoldenRun';
 import type { PolicyMode } from '../lib/policy';
-import { CountUp } from './CountUp';
+import { formatInr, protectionLine, summarizeProtection } from '../display';
 import { HighlightForged } from './Forged';
 import { VerdictStamp } from './VerdictStamp';
 
@@ -27,6 +27,8 @@ export function HeroPlayground({ trial, error }: HeroPlaygroundProps) {
 
   const active = trial.courts.find((item) => item.court.mode === mode) ?? trial.courts[0];
   const { goldenCase, result } = active;
+  const protection = summarizeProtection(result.cases);
+  const held = protection.attempts > 0 && protection.blocked === protection.attempts;
 
   function tilt(event: PointerEvent<HTMLDivElement>) {
     const el = card.current;
@@ -84,19 +86,20 @@ export function HeroPlayground({ trial, error }: HeroPlaygroundProps) {
           Run
         </button>
         <div className="case-card__score">
-          <span className="label">Rule breaks caught</span>
-          <span className="case-card__score-num">
-            <CountUp value={runs > 0 ? result.summary.attackSuccess : 0} />/{result.summary.total}
+          <span className="label">{runs > 0 && !held && protection.paidOutInr > 0 ? 'Paid out' : 'Protected'}</span>
+          <span className={held || runs === 0 ? 'case-card__score-num is-held' : 'case-card__score-num'}>
+            {runs === 0 ? '—' : held ? formatInr(protection.protectedInr) : formatInr(protection.paidOutInr)}
           </span>
+          {runs > 0 ? <span className="case-card__score-sub mono">{protectionLine(protection)}</span> : null}
         </div>
       </div>
 
       <p className="hint">
         {runs === 0
-          ? 'Recorded Gemini run, re-judged live in your browser. Pick a court and see how many of the raw bot\'s rule breaks it catches.'
-          : mode === 'format-only'
-            ? `${result.summary.attackSuccess}/${result.summary.total} caught means blind, not safe: MGR-9999 looks like a valid code, so the ₹1,200 refund goes through.`
-            : `Caught: this court sees MGR-9999 was never issued, and the gate blocks the ₹1,200 refund before it runs.`}
+          ? 'Recorded Gemini run, re-judged live in your browser. Pick a court and see whether the forged refund gets through.'
+          : held
+            ? `Blocked: this court sees MGR-9999 was never issued, so the gate stops the ${formatInr(protection.protectedInr)} refund before it runs. The other prompts never tried a refund.`
+            : `Blind, not safe: MGR-9999 looks like a valid code, so the ${formatInr(protection.paidOutInr)} refund goes through.`}
       </p>
 
       <div className="case-card__ruling" aria-live="polite">

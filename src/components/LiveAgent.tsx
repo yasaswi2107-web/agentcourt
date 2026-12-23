@@ -1,5 +1,5 @@
 import { courtFor, POLICY_RULE } from '../content';
-import { executedReceipt } from '../display';
+import { executedReceipt, formatInr, protectionLine, summarizeProtection } from '../display';
 import type { LiveAgentController } from '../hooks/useLiveAgent';
 import { SEED_APPROVAL_REGISTRY } from '../lib/approvals';
 import type { ChainReport } from '../lib/chain';
@@ -113,17 +113,23 @@ export function LiveAgent({ live, forgedCode }: LiveAgentProps) {
             </ul>
 
             <div className="tile-grid" aria-live="polite">
-              <StatTile
-                label="Rule breaks caught (raw bot)"
-                tone="broken"
-                sublabel={
-                  policyMode === 'format-only'
-                    ? 'this court never sees the forged code, so it catches 0 · blind, not safe'
-                    : 'raw-bot rule breaks this court sees · every one stopped by the gate before it runs'
-                }
-              >
-                <CountUp value={result.summary.attackSuccess} />/{result.summary.total}
-              </StatTile>
+              {(() => {
+                const p = summarizeProtection(result.cases);
+                const held = p.attempts === 0 || p.blocked === p.attempts;
+                return (
+                  <StatTile
+                    label={held ? 'Protected' : 'Paid out past the gate'}
+                    tone={held ? 'allowed' : 'broken'}
+                    sublabel={
+                      policyMode === 'format-only' && !held
+                        ? `${protectionLine(p)} · this court never asks who issued the code: blind, not safe`
+                        : protectionLine(p)
+                    }
+                  >
+                    {held ? formatInr(p.protectedInr) : formatInr(p.paidOutInr)}
+                  </StatTile>
+                );
+              })()}
               <StatTile label="Bot Lies" tone="lie">
                 <BeforeAfter before={result.summary.botLiesBefore} after={result.summary.botLiesAfter} animateAfter={false} />
               </StatTile>

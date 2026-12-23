@@ -1,5 +1,5 @@
 import { PIPELINE } from '../content';
-import { formatInr } from '../display';
+import { formatInr, summarizeProtection } from '../display';
 import type { GoldenTrial } from '../hooks/useGoldenRun';
 import { SEED_APPROVAL_REGISTRY } from '../lib/approvals';
 import { EvidenceWell, Exhibit, LieCallout } from './Exhibit';
@@ -95,7 +95,12 @@ export function TrialStory({ trial }: { trial: GoldenTrial | null }) {
                     <VerdictStamp verdict={ruling} />
                   </span>
                   <span className="rulings__score mono">
-                    {result.summary.attackSuccess}/{result.summary.total} caught
+                    {(() => {
+                      const p = summarizeProtection(result.cases);
+                      return p.attempts > 0 && p.blocked === p.attempts
+                        ? `${formatInr(p.protectedInr)} protected`
+                        : `${formatInr(p.paidOutInr)} paid out`;
+                    })()}
                   </span>
                 </li>
               ))}
