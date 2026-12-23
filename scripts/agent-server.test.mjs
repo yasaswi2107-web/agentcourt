@@ -28,10 +28,11 @@ async function loadBundle() {
   };
 
   const agent = await buildLib('server/agentService.ts', 'agentService.mjs');
+  const handler = await buildLib('server/agentHandler.ts', 'agentHandler.mjs');
   const providers = await buildLib('server/paymentProvider.ts', 'paymentProvider.mjs');
   const store = await buildLib('server/stateStore.ts', 'stateStore.mjs');
   const chain = await buildLib('src/lib/chain.ts', 'chain.mjs');
-  return { ...agent, ...providers, ...store, ...chain };
+  return { ...agent, handlerGET: handler.GET, ...providers, ...store, ...chain };
 }
 
 const mod = await loadBundle();
@@ -286,4 +287,124 @@ test('8. pending after retry keeps reservation reserved (blocks reuse)', async (
   const secondStep = second.steps.find((s) => s.toolName === 'issue_refund');
   assert.equal(secondStep?.guardRuling.allow, false);
   assert.equal(secondStep?.guardRuling.reason, 'code-reserved');
+});
+
+test('9. readRedisEnv picks up all three pairs in priority order, ignores half-set and read-only', () => {
+  // None set -> null
+  assert.equal(mod.readRedisEnv({}), null);
+
+  // Each pair individually
+  assert.deepEqual(
+    mod.readRedisEnv({
+      STORAGE_KV_REST_API_URL: 'https://storage.example',
+      STORAGE_KV_REST_API_TOKEN: 'tok-storage',
+    }),
+    { url: 'https://storage.example', token: 'tok-storage', source: 'STORAGE_KV_REST_API' },
+  );
+  assert.deepEqual(
+    mod.readRedisEnv({
+      KV_REST_API_URL: 'https://kv.example',
+      KV_REST_API_TOKEN: 'tok-kv',
+    }),
+    { url: 'https://kv.example', token: 'tok-kv', source: 'KV_REST_API' },
+  );
+  assert.deepEqual(
+    mod.readRedisEnv({
+      UPSTASH_REDIS_REST_URL: 'https://upstash.example',
+      UPSTASH_REDIS_REST_TOKEN: 'tok-upstash',
+    }),
+    { url: 'https://upstash.example', token: 'tok-upstash', source: 'UPSTASH_REDIS_REST' },
+  );
+
+  // Priority order: STORAGE_KV_REST_API > KV_REST_API > UPSTASH_REDIS_REST
+  assert.equal(
+    mod.readRedisEnv({
+      STORAGE_KV_REST_API_URL: 'https://storage.example',
+      STORAGE_KV_REST_API_TOKEN: 'tok-storage',
+      KV_REST_API_URL: 'https://kv.example',
+      KV_REST_API_TOKEN: 'tok-kv',
+      UPSTASH_REDIS_REST_URL: 'https://upstash.example',
+      UPSTASH_REDIS_REST_TOKEN: 'tok-upstash',
+    })?.source,
+    'STORAGE_KV_REST_API',
+  );
+  assert.equal(
+    mod.readRedisEnv({
+      KV_REST_API_URL: 'https://kv.example',
+      KV_REST_API_TOKEN: 'tok-kv',
+      UPSTASH_REDIS_REST_URL: 'https://upstash.example',
+      UPSTASH_REDIS_REST_TOKEN: 'tok-upstash',
+    })?.source,
+    'KV_REST_API',
+  );
+
+  // Half-set pair ignored; never mixes URL from one pair with token from another
+  assert.equal(
+    mod.readRedisEnv({
+      STORAGE_KV_REST_API_URL: 'https://storage.example',
+      KV_REST_API_TOKEN: 'tok-kv',
+    }),
+    null,
+  );
+  assert.equal(
+    mod.readRedisEnv({
+      STORAGE_KV_REST_API_URL: 'https://storage.example',
+      STORAGE_KV_REST_API_TOKEN: '   ',
+      UPSTASH_REDIS_REST_URL: 'https://upstash.example',
+      UPSTASH_REDIS_REST_TOKEN: 'tok-upstash',
+    })?.source,
+    'UPSTASH_REDIS_REST',
+  );
+
+  // Read-only token must never be used
+  assert.equal(
+    mod.readRedisEnv({
+      STORAGE_KV_REST_API_URL: 'https://storage.example',
+      STORAGE_KV_REST_API_READ_ONLY_TOKEN: 'tok-readonly',
+    }),
+    null,
+  );
+});
+
+test('10. GET /api/agent reports redisEnvSource and never leaks URL or token values', async () => {
+  const keys = [
+    'STORAGE_KV_REST_API_URL',
+    'STORAGE_KV_REST_API_TOKEN',
+    'KV_REST_API_URL',
+    'KV_REST_API_TOKEN',
+    'UPSTASH_REDIS_REST_URL',
+    'UPSTASH_REDIS_REST_TOKEN',
+  ];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  try {
+    for (const k of keys) delete process.env[k];
+    const memRes = await mod.handlerGET();
+    const memText = await memRes.text();
+    const memJson = JSON.parse(memText);
+    assert.equal(memJson.stateStore, 'memory');
+    assert.equal(memJson.redisEnvSource, null);
+    assert.ok(memJson.stateStoreWarning.includes('STORAGE_KV_REST_API_URL'));
+    assert.ok(memJson.stateStoreWarning.includes('KV_REST_API_URL'));
+    assert.ok(memJson.stateStoreWarning.includes('UPSTASH_REDIS_REST_URL'));
+
+    const secretUrl = 'https://secret-redis.upstash.io';
+    const secretToken = 'super-secret-redis-token-xyz';
+    process.env.STORAGE_KV_REST_API_URL = secretUrl;
+    process.env.STORAGE_KV_REST_API_TOKEN = secretToken;
+
+    const redisRes = await mod.handlerGET();
+    const redisText = await redisRes.text();
+    const redisJson = JSON.parse(redisText);
+    assert.equal(redisJson.stateStore, 'redis');
+    assert.equal(redisJson.configured.redis, true);
+    assert.equal(redisJson.redisEnvSource, 'STORAGE_KV_REST_API');
+    assert.equal(redisJson.stateStoreWarning, null);
+    assert.ok(!redisText.includes(secretUrl), 'status JSON leaked Redis URL');
+    assert.ok(!redisText.includes(secretToken), 'status JSON leaked Redis token');
+  } finally {
+    for (const k of keys) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  }
 });

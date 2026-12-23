@@ -143,6 +143,14 @@ node --test examples/tool-guard.test.ts  # 6 tests
 
 Set it up once in Vercel → Project → Settings → Environment Variables: `GEMINI_API_KEY` (required), `HOSTED_LIMIT` and `HOSTED_INSTANCE_CAP` (optional), then redeploy. `GET /api/gemini` reports `{ hosted: true }` when it is live, and the **Red Team Loop** and **Live Agent** buttons then say *no key needed*.
 
+For `/api/agent` persistent state (Upstash Redis REST API, write token required — read-only tokens are ignored), set the first complete pair you have, checked in this order:
+
+1. `STORAGE_KV_REST_API_URL` + `STORAGE_KV_REST_API_TOKEN` (Vercel Storage tab with `STORAGE` prefix)
+2. `KV_REST_API_URL` + `KV_REST_API_TOKEN` (Vercel KV default prefix)
+3. `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` (direct Upstash Console env vars)
+
+Without a complete pair, `/api/agent` falls back to an atomic in-memory store labelled `memory only`. For real test refunds, optionally add `STRIPE_SECRET_KEY` (must start with `sk_test_`).
+
 **Bring your own key.**
 
 1. Go to **Live Agent**.

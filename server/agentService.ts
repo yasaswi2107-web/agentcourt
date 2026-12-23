@@ -35,7 +35,7 @@ import {
   verifyRefundWithRegistry,
 } from '../src/lib/verifier';
 import type { PaymentProvider, PaymentProviderKind, RefundResponse } from './paymentProvider';
-import type { ReservationEntry, SessionState, StateStore, StateStoreKind } from './stateStore';
+import { REDIS_ENV_WARNING, type ReservationEntry, type SessionState, type StateStore, type StateStoreKind } from './stateStore';
 
 export type ServerGuardReason = GuardrailBlockReason | 'code-reserved' | 'unknown-tool';
 
@@ -582,12 +582,7 @@ export async function runAgentTurn(options: RunAgentTurnOptions): Promise<AgentT
     paymentProviderLabel: provider.label,
     stateStore: store.kind,
     stateStoreLabel: store.label,
-    ...(store.kind === 'memory'
-      ? {
-          stateStoreWarning:
-            'State is memory only and resets between serverless instances and cold starts. Set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN for persistent state.',
-        }
-      : {}),
+    ...(store.kind === 'memory' ? { stateStoreWarning: REDIS_ENV_WARNING } : {}),
     replyText: finalReply || 'Request processed.',
     steps,
     chain: {
