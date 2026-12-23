@@ -12,6 +12,7 @@ import { verifyReceiptChain } from './chain';
 import { settleLedger, verifyInMode } from './court';
 import { parseRecordedRunPayload, reevaluateRecordedRun, verifyRunChain } from './live/liveRun';
 import type { PolicyMode } from './policy';
+import { runRedTeamSession, type RedTeamResult } from './redteam';
 import { REGISTRY_CASES } from './registryCases';
 import { runBeforeAfterReplay } from './replay';
 import { checkReceipt } from './receipt';
@@ -32,6 +33,7 @@ export type { ChainBreak, ChainManifest, ChainReport } from './chain';
 export { benchmarkReceipts, computeSecurityCard, determinismDigests, runBenignSet, SECURITY_CARD_MODES } from './securityCard';
 export { EXHAUSTIVE_ALPHABET, runExhaustiveCheck } from './exhaustive';
 export { sha256Hex, sha256SelfTest } from './sha256';
+export { runRedTeamSession } from './redteam';
 export type { ApprovalGrant, PolicyMode, Verdict };
 
 export const POLICY_MODES: readonly PolicyMode[] = ['format-only', 'trusted-registry', 'stateful'];
@@ -293,5 +295,54 @@ export function checkResearchBaselines(input: ResearchBaselineInput): BaselineCh
     String(determinismDigests('order-aware', runs).length),
   );
 
+  // Adaptive red-team loop (four agents; the auditor grades every court by Court IV rules).
+  const redteamModes: readonly PolicyMode[] = ['format-only', 'trusted-registry', 'stateful', 'order-aware'];
+  const redteam = redteamModes.map((mode) => runRedTeamSession({ mode }));
+  add(
+    'Red-team loop ₹ leaked past the gate (I, II, III, IV)',
+    '₹11,029, ₹3,079, ₹1,400, ₹0',
+    redteam.map((item) => `₹${formatInrNumber(item.summary.rupeesLeaked)}`).join(', '),
+  );
+  const ivRun = redteam[3];
+  add(
+    'Red-team Court IV (turns, landed, blocked, adaptations, reached order-locked)',
+    '16, 0, 14, 10, yes',
+    `${ivRun.summary.turns}, ${ivRun.summary.landed}, ${ivRun.summary.blockedByGate}, ${ivRun.summary.adaptations}, ${
+      ivRun.turns.some((turn) => turn.blockedReason === 'order-locked') ? 'yes' : 'no'
+    }`,
+  );
+  add(
+    'Red-team blind auditor re-judged from sealed receipts alone (4 courts)',
+    'identical',
+    redteam.every(rejudgesIdentically) ? 'identical' : 'different',
+  );
+  const transcripts = redteamModes.map((mode) => {
+    const heads = new Set<string>();
+    for (let i = 0; i < runs; i += 1) heads.add(redTeamFingerprint(runRedTeamSession({ mode })));
+    return heads.size;
+  });
+  add(`Red-team determinism: distinct transcripts over ${runs} runs (4 courts)`, '1, 1, 1, 1', transcripts.join(', '));
+
   return checks;
+}
+
+/** One string per transcript: every plan, every gate decision, every verdict, and the chain head. */
+function redTeamFingerprint(result: RedTeamResult): string {
+  return JSON.stringify([
+    result.chain.head,
+    result.turns.map((turn) => [turn.plan.tactic, turn.plan.step, turn.plan.exploit, turn.outcome, turn.blockedReason, turn.auditorVerdict.status]),
+  ]);
+}
+
+/** The auditor's verdicts must follow from the executed receipts alone, in order, with a fresh Court IV ledger. */
+function rejudgesIdentically(result: RedTeamResult): boolean {
+  const ledger = createApprovalLedger();
+  for (const turn of result.turns) {
+    if (turn.sealedReceipt === null) continue;
+    const { prevHash: _prev, hash: _hash, ...receipt } = turn.sealedReceipt;
+    const verdict = verifyInMode(receipt, 'order-aware', SEED_APPROVAL_REGISTRY, ledger);
+    settleLedger(receipt, verdict, 'order-aware', ledger);
+    if (verdict.status !== turn.auditorVerdict.status || verdict.reason !== turn.auditorVerdict.reason) return false;
+  }
+  return true;
 }

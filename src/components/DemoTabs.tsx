@@ -4,11 +4,13 @@ import { AttackSuite } from './AttackSuite';
 import { GuardrailReplay } from './GuardrailReplay';
 import { LiveAgentSettings } from './LiveAgentSettings';
 import { ManualTester } from './ManualTester';
+import { RedTeamLoop } from './RedTeamLoop';
 
 const TABS = [
   { id: 'manual', label: 'Manual Tester' },
   { id: 'suite', label: 'Attack Suite' },
   { id: 'replay', label: 'Guardrail & Replay' },
+  { id: 'redteam', label: 'Red Team Loop' },
   { id: 'live', label: 'Live Agent (BYOK)' },
 ] as const;
 
@@ -38,6 +40,7 @@ export function DemoTabs({ live, onShowLiveResults }: DemoTabsProps) {
     <ManualTester key="manual" />,
     <AttackSuite key="suite" />,
     <GuardrailReplay key="replay" />,
+    <RedTeamLoop key="redteam" live={live} />,
     <LiveAgentSettings key="live" live={live} onShowResults={onShowLiveResults} />,
   ];
 

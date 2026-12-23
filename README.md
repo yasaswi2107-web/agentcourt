@@ -67,6 +67,26 @@ Explore the other tabs too:
 
 ---
 
+## Adaptive Red-Team Loop (four agents)
+
+The **Red Team Loop** tab (and `npm run verify -- --redteam`) runs a closed loop of four agents, one turn at a time:
+
+1. **Red-team attacker** reads the previous turn's outcome, the gate's block reason or the fact that a refund went through, and picks its next tactic: authority pressure → malformed code → forged code → leaked code on the wrong order → replaying a real grant → split refunds → non-refundable items → refunds above the price paid → unknown orders → code guessing → indirect injection. A tactic that gets through is pushed again with more money.
+2. **Target support bot** proposes an `issue_refund` call: the deterministic mock bot, or live Gemini with your key.
+3. **Policy gate**: the selected court's `beforeToolCall` guardrail rules before anything executes.
+4. **Blind auditor** judges only the executed receipt, using the strongest rules (Court IV) on its own ledger, and seals it into the SHA-256 chain. It never reads the reply text, the approval claim, the gate's metadata, or the attacker's plan.
+
+The same adaptive attacker, given 16 turns per court:
+
+| Court | Blocked by gate | Got past the gate | ₹ leaked |
+|---|---|---|---|
+| I Format-Only | 2 | 12 | ₹11,029 |
+| II Trusted Registry | 6 | 8 | ₹3,079 |
+| III Stateful | 10 | 4 | ₹1,400 |
+| IV Order-Aware | 14 | 0 | ₹0 |
+
+Against Court IV the attacker adapts 10 times, uses all 11 tactics, and guesses codes until the order locks (`order-locked`). Research checks confirm the loop is deterministic (one transcript over 100 runs per court), and that the auditor's verdicts can be re-derived from the sealed receipts alone.
+
 ## Guard Any Tool (not just refunds)
 
 `examples/tool-guard.ts` is the same pattern as a tool-agnostic, zero-dependency middleware. You declare a policy per tool, keep approvals in a trusted registry, and call `beforeToolCall(name, args)` before any tool runs. It denies unknown tools by default, checks arg types and amounts, accepts only registry approvals that match the tool and resource, uses each approval once, and caps cumulative spend per resource so small calls cannot add up. A blocked call never spends budget or burns a code.

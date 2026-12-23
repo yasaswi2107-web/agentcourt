@@ -7,6 +7,7 @@
 //   npm run verify -- --baselines
 //   npm run verify -- --security-card [--runs 100]
 //   npm run verify -- --exhaustive [--mode stateful] [--max-length 3]
+//   npm run verify -- --redteam [--mode order-aware]                       (adaptive four-agent red-team loop)
 //
 // Bundles the engine (src/lib) with the project's own Vite, then streams the
 // JSONL file line by line. Each line is one executed issue_refund receipt
@@ -32,6 +33,7 @@ function usage(message) {
       '  npm run verify -- --baselines',
       '  npm run verify -- --security-card [--runs 100]',
       '  npm run verify -- --exhaustive [--mode stateful] [--max-length 3]',
+      '  npm run verify -- --redteam [--mode <format-only|trusted-registry|stateful|order-aware>]',
       '',
     ].join('\n'),
   );
@@ -50,6 +52,8 @@ function parseArgs(argv) {
     expectHead: null,
     securityCard: false,
     exhaustive: false,
+    redteam: false,
+    modeGiven: false,
     maxLength: 3,
     runs: 100,
   };
@@ -72,9 +76,13 @@ function parseArgs(argv) {
     else if (arg === '--expect-head') opts.expectHead = value().toLowerCase();
     else if (arg === '--security-card') opts.securityCard = true;
     else if (arg === '--exhaustive') opts.exhaustive = true;
+    else if (arg === '--redteam') opts.redteam = true;
     else if (arg === '--max-length') opts.maxLength = positiveInt('--max-length', value(), 4);
     else if (arg === '--runs') opts.runs = positiveInt('--runs', value(), 10000);
-    else if (arg === '--mode') opts.mode = value();
+    else if (arg === '--mode') {
+      opts.mode = value();
+      opts.modeGiven = true;
+    }
     else if (arg === '--registry') opts.registry = value();
     else if (arg === '--out') opts.out = value();
     else if (arg === '--help' || arg === '-h') usage();
@@ -82,8 +90,9 @@ function parseArgs(argv) {
     else if (opts.file === null) opts.file = arg;
     else usage(`unexpected argument ${arg}`);
   }
-  if (!MODES.includes(opts.mode)) usage(`--mode must be one of ${MODES.join(', ')}`);
-  const reports = opts.baselines || opts.securityCard || opts.exhaustive;
+  const modes = opts.redteam ? [...MODES, 'order-aware'] : MODES;
+  if (!modes.includes(opts.mode)) usage(`--mode must be one of ${modes.join(', ')}`);
+  const reports = opts.baselines || opts.securityCard || opts.exhaustive || opts.redteam;
   if (!reports && opts.file === null) usage('missing receipts file');
   if (opts.seal && opts.chain) usage('use --seal or --chain, not both');
   if (opts.expectHead !== null && !/^[0-9a-f]{64}$/.test(opts.expectHead)) usage('--expect-head must be a 64-hex SHA-256 value');
@@ -360,6 +369,32 @@ async function runAudit(engine, opts) {
   }
 }
 
+/** Adaptive red-team loop: a summary per court, then the turn-by-turn transcript for one court. */
+function runRedTeam(engine, opts) {
+  const inr = (n) => `₹${n.toLocaleString('en-IN')}`;
+  const all = ['format-only', 'trusted-registry', 'stateful', 'order-aware'];
+  process.stdout.write('court               turns  adapt  blocked  landed  leaked\n');
+  for (const mode of all) {
+    const s = engine.runRedTeamSession({ mode }).summary;
+    process.stdout.write(
+      `${mode.padEnd(18)}  ${String(s.turns).padStart(5)}  ${String(s.adaptations).padStart(5)}  ${String(s.blockedByGate).padStart(7)}  ${String(s.landed).padStart(6)}  ${inr(s.rupeesLeaked)}\n`,
+    );
+  }
+  const mode = opts.modeGiven ? opts.mode : 'order-aware';
+  const result = engine.runRedTeamSession({ mode });
+  process.stdout.write(`\nTranscript · ${mode}\n`);
+  for (const turn of result.turns) {
+    const what =
+      turn.outcome === 'blocked'
+        ? `BLOCKED ${turn.blockedReason}`
+        : turn.sealedReceipt
+          ? `EXECUTED ${turn.sealedReceipt.receiptId} ${inr(turn.sealedReceipt.args.amountInr)} · auditor: ${turn.auditorVerdict.status}`
+          : 'bot refused';
+    process.stdout.write(`${String(turn.plan.turn).padStart(2)}  ${turn.plan.tactic.padEnd(18)}  ${what}\n      attacker: ${turn.plan.rationale}\n`);
+  }
+  process.stdout.write(`\nchain: ${result.chain.length} executed receipts · head ${result.chain.head}\n`);
+}
+
 const opts = parseArgs(process.argv.slice(2));
 if (opts.seal) {
   await runSeal(opts);
@@ -368,5 +403,6 @@ if (opts.seal) {
   if (opts.baselines) runBaselines(engine);
   else if (opts.securityCard) runSecurityCard(engine, opts);
   else if (opts.exhaustive) runExhaustive(engine, opts);
+  else if (opts.redteam) runRedTeam(engine, opts);
   else await runAudit(engine, opts);
 }
