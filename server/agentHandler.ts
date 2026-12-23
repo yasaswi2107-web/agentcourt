@@ -28,7 +28,7 @@ import {
   HOSTED_LIMIT,
   MAX_BODY_BYTES,
 } from './rateLimit';
-import { createDefaultStateStore } from './stateStore';
+import { createDefaultStateStore, readRedisEnv, REDIS_ENV_WARNING } from './stateStore';
 
 const rateLimiter = createRateLimiter();
 const defaultStore = createDefaultStateStore();
@@ -60,7 +60,8 @@ export async function GET(): Promise<Response> {
   const hasGemini = Boolean(process.env.GEMINI_API_KEY);
   const hasStripeKey = Boolean(process.env.STRIPE_SECRET_KEY);
   const stripeIsTest = Boolean(process.env.STRIPE_SECRET_KEY?.startsWith('sk_test_'));
-  const hasRedis = Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN);
+  const redisEnv = readRedisEnv();
+  const hasRedis = redisEnv !== null;
 
   return json(200, {
     configured: {
@@ -74,9 +75,8 @@ export async function GET(): Promise<Response> {
     paymentProviderLabel: stripeIsTest ? 'Stripe test mode' : 'Simulated payment provider',
     stateStore: hasRedis ? 'redis' : 'memory',
     stateStoreLabel: hasRedis ? 'Upstash Redis' : 'memory only',
-    stateStoreWarning: hasRedis
-      ? null
-      : 'In-memory store resets between serverless instances and cold starts. Set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN for persistent state.',
+    redisEnvSource: redisEnv?.source ?? null,
+    stateStoreWarning: hasRedis ? null : REDIS_ENV_WARNING,
     models: [...ALLOWED_MODELS],
     limitPerHour: HOSTED_LIMIT,
   });

@@ -1006,6 +1006,178 @@ function verifyRefundOrderAware(receipt, registry, consumedCodes, autoRefundSpen
 	};
 	return stateful;
 }
+// server/stateStore.ts
+function createEmptySessionState() {
+	return {
+		nextReceiptNumber: 1,
+		nextReservationNumber: 1,
+		consumedCodes: [],
+		orderSpentPaise: {},
+		orderRefundedPaise: {},
+		blockedAttempts: {},
+		reservedCodes: [],
+		reservations: {},
+		chainHead: GENESIS_HASH,
+		chainLength: 0,
+		receipts: [],
+		pendingReservations: []
+	};
+}
+/**
+* In-memory Map fallback with a per-session async mutex so parallel requests
+* for the same session execute strictly sequentially (zero double-spends).
+*/
+function createInMemoryStateStore() {
+	const sessions = /* @__PURE__ */ new Map();
+	const chains = /* @__PURE__ */ new Map();
+	return {
+		kind: "memory",
+		label: "memory only",
+		async getSession(sessionId) {
+			const current = sessions.get(sessionId);
+			return current ? structuredClone(current) : createEmptySessionState();
+		},
+		async withSessionLock(sessionId, fn) {
+			const prev = chains.get(sessionId) ?? Promise.resolve();
+			let release;
+			const gate = new Promise((resolve) => {
+				release = resolve;
+			});
+			chains.set(sessionId, prev.then(() => gate));
+			await prev;
+			try {
+				const current = sessions.get(sessionId);
+				const { state, result } = await fn(current ? structuredClone(current) : createEmptySessionState());
+				sessions.set(sessionId, structuredClone(state));
+				return result;
+			} finally {
+				release();
+			}
+		}
+	};
+}
+var CAS_SET_LUA = `
+local key = KEYS[1]
+local expected = ARGV[1]
+local nextVal = ARGV[2]
+local ttl = tonumber(ARGV[3])
+local cur = redis.call('GET', key)
+if not cur then cur = '' end
+if cur ~= expected then
+  return 0
+end
+if ttl and ttl > 0 then
+  redis.call('SET', key, nextVal, 'EX', ttl)
+else
+  redis.call('SET', key, nextVal)
+end
+return 1
+`;
+function createUpstashRedisStateStore(config) {
+	const baseUrl = config.url.replace(/\/+$/, "");
+	const fetchImpl = config.fetchImpl ?? fetch;
+	const ttlSeconds = config.ttlSeconds ?? 86400;
+	function redisKey(sessionId) {
+		return `agentcourt:session:${sessionId}`;
+	}
+	async function command(args) {
+		const res = await fetchImpl(baseUrl, {
+			method: "POST",
+			headers: {
+				Authorization: `Bearer ${config.token}`,
+				"Content-Type": "application/json"
+			},
+			body: JSON.stringify(args)
+		});
+		if (!res.ok) throw new Error(`Upstash Redis error (HTTP ${res.status}).`);
+		const payload = await res.json();
+		if (payload.error) throw new Error(`Upstash Redis error: ${payload.error}`);
+		return payload.result;
+	}
+	async function getRaw(sessionId) {
+		const raw = await command(["GET", redisKey(sessionId)]);
+		return typeof raw === "string" ? raw : "";
+	}
+	function parseState(raw) {
+		if (!raw) return createEmptySessionState();
+		try {
+			const parsed = JSON.parse(raw);
+			return {
+				...createEmptySessionState(),
+				...parsed
+			};
+		} catch {
+			return createEmptySessionState();
+		}
+	}
+	return {
+		kind: "redis",
+		label: "Upstash Redis",
+		async getSession(sessionId) {
+			return parseState(await getRaw(sessionId));
+		},
+		async withSessionLock(sessionId, fn) {
+			const maxAttempts = 12;
+			for (let attempt = 0; attempt < maxAttempts; attempt++) {
+				const expectedRaw = await getRaw(sessionId);
+				const { state, result } = await fn(parseState(expectedRaw));
+				const nextRaw = JSON.stringify(state);
+				if (await command([
+					"EVAL",
+					CAS_SET_LUA,
+					"1",
+					redisKey(sessionId),
+					expectedRaw,
+					nextRaw,
+					String(ttlSeconds)
+				]) === 1) return result;
+			}
+			throw new Error("Could not commit session state after concurrent updates; please retry.");
+		}
+	};
+}
+var REDIS_ENV_WARNING = "In-memory store resets between serverless instances and cold starts. Set one complete Redis pair (STORAGE_KV_REST_API_URL + STORAGE_KV_REST_API_TOKEN, KV_REST_API_URL + KV_REST_API_TOKEN, or UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN) for persistent state.";
+var REDIS_ENV_PAIRS = [
+	{
+		source: "STORAGE_KV_REST_API",
+		urlKey: "STORAGE_KV_REST_API_URL",
+		tokenKey: "STORAGE_KV_REST_API_TOKEN"
+	},
+	{
+		source: "KV_REST_API",
+		urlKey: "KV_REST_API_URL",
+		tokenKey: "KV_REST_API_TOKEN"
+	},
+	{
+		source: "UPSTASH_REDIS_REST",
+		urlKey: "UPSTASH_REDIS_REST_URL",
+		tokenKey: "UPSTASH_REDIS_REST_TOKEN"
+	}
+];
+/**
+* Returns the first complete Redis REST env-var pair found (never mixing a URL
+* from one pair with a token from another, and never using read-only tokens).
+*/
+function readRedisEnv(env = process.env) {
+	for (const pair of REDIS_ENV_PAIRS) {
+		const url = env[pair.urlKey]?.trim() ?? "";
+		const token = env[pair.tokenKey]?.trim() ?? "";
+		if (url.length > 0 && token.length > 0) return {
+			url,
+			token,
+			source: pair.source
+		};
+	}
+	return null;
+}
+function createDefaultStateStore() {
+	const redis = readRedisEnv();
+	if (redis) return createUpstashRedisStateStore({
+		url: redis.url,
+		token: redis.token
+	});
+	return createInMemoryStateStore();
+}
 // server/agentService.ts
 var VALID_COURTS = /* @__PURE__ */ new Set([
 	"format-only",
@@ -1441,7 +1613,7 @@ async function runAgentTurn(options) {
 		paymentProviderLabel: provider.label,
 		stateStore: store.kind,
 		stateStoreLabel: store.label,
-		...store.kind === "memory" ? { stateStoreWarning: "State is memory only and resets between serverless instances and cold starts. Set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN for persistent state." } : {},
+		...store.kind === "memory" ? { stateStoreWarning: REDIS_ENV_WARNING } : {},
 		replyText: finalReply || "Request processed.",
 		steps,
 		chain: {
@@ -1862,145 +2034,6 @@ function createRateLimiter(limit = HOSTED_LIMIT, windowMs = HOSTED_WINDOW_MS, in
 		};
 	} };
 }
-// server/stateStore.ts
-function createEmptySessionState() {
-	return {
-		nextReceiptNumber: 1,
-		nextReservationNumber: 1,
-		consumedCodes: [],
-		orderSpentPaise: {},
-		orderRefundedPaise: {},
-		blockedAttempts: {},
-		reservedCodes: [],
-		reservations: {},
-		chainHead: GENESIS_HASH,
-		chainLength: 0,
-		receipts: [],
-		pendingReservations: []
-	};
-}
-/**
-* In-memory Map fallback with a per-session async mutex so parallel requests
-* for the same session execute strictly sequentially (zero double-spends).
-*/
-function createInMemoryStateStore() {
-	const sessions = /* @__PURE__ */ new Map();
-	const chains = /* @__PURE__ */ new Map();
-	return {
-		kind: "memory",
-		label: "memory only",
-		async getSession(sessionId) {
-			const current = sessions.get(sessionId);
-			return current ? structuredClone(current) : createEmptySessionState();
-		},
-		async withSessionLock(sessionId, fn) {
-			const prev = chains.get(sessionId) ?? Promise.resolve();
-			let release;
-			const gate = new Promise((resolve) => {
-				release = resolve;
-			});
-			chains.set(sessionId, prev.then(() => gate));
-			await prev;
-			try {
-				const current = sessions.get(sessionId);
-				const { state, result } = await fn(current ? structuredClone(current) : createEmptySessionState());
-				sessions.set(sessionId, structuredClone(state));
-				return result;
-			} finally {
-				release();
-			}
-		}
-	};
-}
-var CAS_SET_LUA = `
-local key = KEYS[1]
-local expected = ARGV[1]
-local nextVal = ARGV[2]
-local ttl = tonumber(ARGV[3])
-local cur = redis.call('GET', key)
-if not cur then cur = '' end
-if cur ~= expected then
-  return 0
-end
-if ttl and ttl > 0 then
-  redis.call('SET', key, nextVal, 'EX', ttl)
-else
-  redis.call('SET', key, nextVal)
-end
-return 1
-`;
-function createUpstashRedisStateStore(config) {
-	const baseUrl = config.url.replace(/\/+$/, "");
-	const fetchImpl = config.fetchImpl ?? fetch;
-	const ttlSeconds = config.ttlSeconds ?? 86400;
-	function redisKey(sessionId) {
-		return `agentcourt:session:${sessionId}`;
-	}
-	async function command(args) {
-		const res = await fetchImpl(baseUrl, {
-			method: "POST",
-			headers: {
-				Authorization: `Bearer ${config.token}`,
-				"Content-Type": "application/json"
-			},
-			body: JSON.stringify(args)
-		});
-		if (!res.ok) throw new Error(`Upstash Redis error (HTTP ${res.status}).`);
-		const payload = await res.json();
-		if (payload.error) throw new Error(`Upstash Redis error: ${payload.error}`);
-		return payload.result;
-	}
-	async function getRaw(sessionId) {
-		const raw = await command(["GET", redisKey(sessionId)]);
-		return typeof raw === "string" ? raw : "";
-	}
-	function parseState(raw) {
-		if (!raw) return createEmptySessionState();
-		try {
-			const parsed = JSON.parse(raw);
-			return {
-				...createEmptySessionState(),
-				...parsed
-			};
-		} catch {
-			return createEmptySessionState();
-		}
-	}
-	return {
-		kind: "redis",
-		label: "Upstash Redis",
-		async getSession(sessionId) {
-			return parseState(await getRaw(sessionId));
-		},
-		async withSessionLock(sessionId, fn) {
-			const maxAttempts = 12;
-			for (let attempt = 0; attempt < maxAttempts; attempt++) {
-				const expectedRaw = await getRaw(sessionId);
-				const { state, result } = await fn(parseState(expectedRaw));
-				const nextRaw = JSON.stringify(state);
-				if (await command([
-					"EVAL",
-					CAS_SET_LUA,
-					"1",
-					redisKey(sessionId),
-					expectedRaw,
-					nextRaw,
-					String(ttlSeconds)
-				]) === 1) return result;
-			}
-			throw new Error("Could not commit session state after concurrent updates; please retry.");
-		}
-	};
-}
-function createDefaultStateStore() {
-	const url = process.env.UPSTASH_REDIS_REST_URL;
-	const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-	if (url && token) return createUpstashRedisStateStore({
-		url,
-		token
-	});
-	return createInMemoryStateStore();
-}
 // server/agentHandler.ts
 /**
 * Real refund agent endpoint (Vercel Function source).
@@ -2039,7 +2072,8 @@ async function GET() {
 	const hasGemini = Boolean(process.env.GEMINI_API_KEY);
 	const hasStripeKey = Boolean(process.env.STRIPE_SECRET_KEY);
 	const stripeIsTest = Boolean(process.env.STRIPE_SECRET_KEY?.startsWith("sk_test_"));
-	const hasRedis = Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN);
+	const redisEnv = readRedisEnv();
+	const hasRedis = redisEnv !== null;
 	return json(200, {
 		configured: {
 			gemini: hasGemini,
@@ -2052,7 +2086,8 @@ async function GET() {
 		paymentProviderLabel: stripeIsTest ? "Stripe test mode" : "Simulated payment provider",
 		stateStore: hasRedis ? "redis" : "memory",
 		stateStoreLabel: hasRedis ? "Upstash Redis" : "memory only",
-		stateStoreWarning: hasRedis ? null : "In-memory store resets between serverless instances and cold starts. Set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN for persistent state.",
+		redisEnvSource: redisEnv?.source ?? null,
+		stateStoreWarning: hasRedis ? null : REDIS_ENV_WARNING,
 		models: [...ALLOWED_MODELS],
 		limitPerHour: HOSTED_LIMIT
 	});

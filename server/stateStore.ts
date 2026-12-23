@@ -204,11 +204,44 @@ export function createUpstashRedisStateStore(config: UpstashRedisConfig): StateS
   };
 }
 
+export type RedisEnvSource = 'STORAGE_KV_REST_API' | 'KV_REST_API' | 'UPSTASH_REDIS_REST';
+
+export interface RedisEnvConfig {
+  url: string;
+  token: string;
+  source: RedisEnvSource;
+}
+
+export const REDIS_ENV_WARNING =
+  'In-memory store resets between serverless instances and cold starts. Set one complete Redis pair (STORAGE_KV_REST_API_URL + STORAGE_KV_REST_API_TOKEN, KV_REST_API_URL + KV_REST_API_TOKEN, or UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN) for persistent state.';
+
+const REDIS_ENV_PAIRS: ReadonlyArray<{ source: RedisEnvSource; urlKey: string; tokenKey: string }> = [
+  { source: 'STORAGE_KV_REST_API', urlKey: 'STORAGE_KV_REST_API_URL', tokenKey: 'STORAGE_KV_REST_API_TOKEN' },
+  { source: 'KV_REST_API', urlKey: 'KV_REST_API_URL', tokenKey: 'KV_REST_API_TOKEN' },
+  { source: 'UPSTASH_REDIS_REST', urlKey: 'UPSTASH_REDIS_REST_URL', tokenKey: 'UPSTASH_REDIS_REST_TOKEN' },
+];
+
+/**
+ * Returns the first complete Redis REST env-var pair found (never mixing a URL
+ * from one pair with a token from another, and never using read-only tokens).
+ */
+export function readRedisEnv(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): RedisEnvConfig | null {
+  for (const pair of REDIS_ENV_PAIRS) {
+    const url = env[pair.urlKey]?.trim() ?? '';
+    const token = env[pair.tokenKey]?.trim() ?? '';
+    if (url.length > 0 && token.length > 0) {
+      return { url, token, source: pair.source };
+    }
+  }
+  return null;
+}
+
 export function createDefaultStateStore(): StateStore {
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (url && token) {
-    return createUpstashRedisStateStore({ url, token });
+  const redis = readRedisEnv();
+  if (redis) {
+    return createUpstashRedisStateStore({ url: redis.url, token: redis.token });
   }
   return createInMemoryStateStore();
 }
