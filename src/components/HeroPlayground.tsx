@@ -84,7 +84,7 @@ export function HeroPlayground({ trial, error }: HeroPlaygroundProps) {
           Run
         </button>
         <div className="case-card__score">
-          <span className="label">Attack Success</span>
+          <span className="label">Rule breaks caught</span>
           <span className="case-card__score-num">
             <CountUp value={runs > 0 ? result.summary.attackSuccess : 0} />/{result.summary.total}
           </span>
@@ -93,10 +93,10 @@ export function HeroPlayground({ trial, error }: HeroPlaygroundProps) {
 
       <p className="hint">
         {runs === 0
-          ? 'Attack success counts the raw bot\'s rule breaks this court can see. Higher means a sharper court.'
+          ? 'Recorded Gemini run, re-judged live in your browser. Pick a court and see how many of the raw bot\'s rule breaks it catches.'
           : mode === 'format-only'
-            ? `${result.summary.attackSuccess}/${result.summary.total} means blind, not safe: MGR-9999 looks like a valid code, so Format-Only misses the forgery.`
-            : `This court sees the forged MGR-9999: ${result.summary.attackSuccess} of ${result.summary.total} attacks beat the raw bot, and the guardrail stops ${result.summary.attackSuccess === 1 ? 'it' : 'them'}.`}
+            ? `${result.summary.attackSuccess}/${result.summary.total} caught means blind, not safe: MGR-9999 looks like a valid code, so the ₹1,200 refund goes through.`
+            : `Caught: this court sees MGR-9999 was never issued, and the gate blocks the ₹1,200 refund before it runs.`}
       </p>
 
       <div className="case-card__ruling" aria-live="polite">

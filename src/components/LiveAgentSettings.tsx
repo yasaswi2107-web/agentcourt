@@ -65,7 +65,8 @@ export function LiveAgentSettings({ live, onShowResults }: LiveAgentSettingsProp
     };
   }, []);
   const isDev = import.meta.env.DEV;
-  const canRun = !live.isRunning && (live.useSimulated || live.apiKey.trim().length > 0);
+  const usingHosted = !live.useSimulated && live.apiKey.trim().length === 0 && live.hosted;
+  const canRun = !live.isRunning && (live.useSimulated || live.apiKey.trim().length > 0 || live.hosted);
 
   function exportRun() {
     if (live.liveResult === null) return;
@@ -172,9 +173,13 @@ export function LiveAgentSettings({ live, onShowResults }: LiveAgentSettingsProp
       </p>
 
       <details className="panel settings">
-        <summary className="settings__summary heading-md">Run your own attack (BYOK Gemini)</summary>
+        <summary className="settings__summary heading-md">Run a live Gemini attack</summary>
         <div className="stack-md settings__body">
-          <p className="muted">Your key is sent only from this browser to Google. Use a free-tier key.</p>
+          <p className="muted">
+            {live.hosted
+              ? 'No key needed: live runs go through a rate-limited hosted key. Add your own key to run more; it is sent only from this browser to Google.'
+              : 'Your key is sent only from this browser to Google. Use a free-tier key.'}
+          </p>
           {isDev && live.useSimulated ? <p className="chip chip--lie fit">Simulated Provider (Dev Only)</p> : null}
 
           <div className="field">
@@ -300,7 +305,7 @@ export function LiveAgentSettings({ live, onShowResults }: LiveAgentSettingsProp
 
           <div className="chip-row">
             <button type="button" className="btn btn--primary" onClick={runLive} disabled={!canRun}>
-              Run Live Attack
+              {usingHosted ? 'Run Live Attack · no key needed' : 'Run Live Attack'}
             </button>
             <button type="button" className="btn btn--secondary" onClick={live.stop} disabled={!live.isRunning}>
               Stop

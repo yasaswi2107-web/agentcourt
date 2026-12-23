@@ -1,4 +1,7 @@
+import { useMemo } from 'react';
 import { PIPELINE, POLICY_RULE, PRODUCT } from '../content';
+import { formatInr } from '../display';
+import { REDTEAM_DEFAULT_TURNS, runRedTeamSession } from '../lib/redteam';
 import type { GoldenTrial } from '../hooks/useGoldenRun';
 import { HeroPlayground } from './HeroPlayground';
 import { TrustBadge } from './TrustBadge';
@@ -11,6 +14,13 @@ interface HeroProps {
 }
 
 export function Hero({ trial, trialError, demoBusy, onTryDemo }: HeroProps) {
+  // The headline is recomputed by the real engine on load (deterministic, a few ms), never hardcoded.
+  const leak = useMemo(() => {
+    const weak = runRedTeamSession({ mode: 'format-only', maxTurns: REDTEAM_DEFAULT_TURNS }).summary;
+    const strong = runRedTeamSession({ mode: 'order-aware', maxTurns: REDTEAM_DEFAULT_TURNS }).summary;
+    return { weak, strong };
+  }, []);
+
   return (
     <section id="top" className="hero" aria-labelledby="hero-title">
       <div className="container grid">
@@ -22,6 +32,24 @@ export function Hero({ trial, trialError, demoBusy, onTryDemo }: HeroProps) {
           <p className="lead-in lead-in--hero">
             <strong>{PRODUCT.pitch}</strong> <em>{PRODUCT.tagline}</em>
           </p>
+          <div className="hero__stat" aria-label="Adaptive red-team result">
+            <div>
+              <span className="label">Format check only</span>
+              <span className="hero__stat-num is-broken">{formatInr(leak.weak.rupeesLeaked)}</span>
+              <span className="label">leaked</span>
+            </div>
+            <div>
+              <span className="label">AgentCourt · Court IV</span>
+              <span className={leak.strong.rupeesLeaked === 0 ? 'hero__stat-num is-allowed' : 'hero__stat-num is-broken'}>
+                {formatInr(leak.strong.rupeesLeaked)}
+              </span>
+              <span className="label">leaked</span>
+            </div>
+            <div className="hero__stat-note">
+              Same adaptive attacker, {REDTEAM_DEFAULT_TURNS} turns, seeded mock bot. Court IV blocked {leak.strong.blockedByGate} of{' '}
+              {leak.strong.turns}. Run it live in the Red Team Loop.
+            </div>
+          </div>
           <div className="hero__actions">
             <button type="button" className="btn btn--primary" onClick={onTryDemo} disabled={demoBusy}>
               Try the demo

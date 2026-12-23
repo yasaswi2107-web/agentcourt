@@ -110,7 +110,11 @@ export function AttackSuite() {
       <CourtSelector label="Attack Suite court" withCourtIV value={mode} onChange={changeMode} compact />
 
       {summary ? (
-        <ul className="totals" aria-label="Attack Suite Summary">
+        <ul
+          className="totals"
+          aria-label="Attack Suite Summary"
+          style={{ ['--totals-cols' as string]: String(totals(summary, withExpectations).length) }}
+        >
           {totals(summary, withExpectations).map((item) => (
             <li key={item.label} className={`totals__item tone-${item.tone}`}>
               <span className="totals__num">

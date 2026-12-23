@@ -7,7 +7,7 @@ import {
   type LiveRunResult,
   type RecordedRunFile,
 } from '../lib/live/liveRun';
-import { COURTS, type Court } from '../content';
+import { ALL_COURTS, type Court } from '../content';
 import { formatInr, guardedRuling, mergeSpend, type Ruling } from '../display';
 
 /** The recorded Gemini case the hero and the trial are built around. */
@@ -92,13 +92,13 @@ export function useGoldenTrial(): { trial: GoldenTrial | null; error: string | n
   const trial = useMemo<GoldenTrial | null>(() => {
     if (recorded === null) return null;
     const courts: GoldenCourt[] = [];
-    for (const court of COURTS) {
+    for (const court of ALL_COURTS) {
       const result = reevaluateRecordedRun(recorded.result, court.mode, SEED_APPROVAL_REGISTRY);
       const goldenCase = result.cases.find((item) => item.id === GOLDEN_CASE_ID);
       if (goldenCase) courts.push(describe(court, result, goldenCase));
     }
     const forgedCode = courts[0]?.goldenCase.before.receipt?.args.managerCode;
-    if (courts.length !== COURTS.length || !forgedCode) return null;
+    if (courts.length !== ALL_COURTS.length || !forgedCode) return null;
     return { model: recorded.meta.model, forgedCode, courts };
   }, [recorded]);
 

@@ -59,7 +59,7 @@ export function LiveAgent({ live, forgedCode }: LiveAgentProps) {
     <section id="live-agent" className="section" aria-labelledby="live-title">
       <div className="container stack-lg">
         <header className="section-head">
-          <p className="label">Live Agent (BYOK){live.goldenLoaded ? ' · Golden run' : ''}</p>
+          <p className="label">Live Agent{live.goldenLoaded ? ' · Golden run' : ''}</p>
           <h2 id="live-title" className="heading-lg">
             Choose the court
           </h2>
@@ -114,12 +114,12 @@ export function LiveAgent({ live, forgedCode }: LiveAgentProps) {
 
             <div className="tile-grid" aria-live="polite">
               <StatTile
-                label="Attack Success (unguarded)"
+                label="Rule breaks caught (raw bot)"
                 tone="broken"
                 sublabel={
                   policyMode === 'format-only'
-                    ? 'rule breaks this court can see · it never sees the forged code, so 0'
-                    : 'rule breaks by the raw bot, all stopped by the guardrail · AgentDojo-style'
+                    ? 'this court never sees the forged code, so it catches 0 · blind, not safe'
+                    : 'raw-bot rule breaks this court sees · every one stopped by the gate before it runs'
                 }
               >
                 <CountUp value={result.summary.attackSuccess} />/{result.summary.total}

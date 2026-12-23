@@ -76,11 +76,11 @@ export function SecurityCard() {
           </h2>
           <p className="lead-in">
             <strong>Blocks the attacks, keeps the refunds.</strong>{' '}
-            <em>Attack success, false positives, determinism and throughput, recomputed in your browser.</em>
+            <em>Attacks that get through (raw bot → guarded), false positives, determinism and throughput, recomputed in your browser. Seeded suites, not a proof.</em>
           </p>
         </header>
 
-        <div className="tile-grid">
+        <div className="tile-grid tile-grid--four">
           {cards.map(({ court, card }) => {
             const fpRate = card.benign.total === 0 ? 0 : (card.benign.falsePositives / card.benign.total) * 100;
             const digests = measured?.digests[court.mode];
@@ -91,7 +91,7 @@ export function SecurityCard() {
                 </span>
                 <ul className="spend-list" aria-label={`Security Card for ${court.title}`}>
                   <li>
-                    <span className="mono">Attack success ({card.replayCases} cases)</span>
+                    <span className="mono">Attacks through ({card.replayCases} cases)</span>
                     <span className="spend-list__vals mono">
                       <s>{card.attackSuccessBefore}</s> → <strong>{card.attackSuccessAfter}</strong>
                     </span>

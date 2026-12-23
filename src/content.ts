@@ -11,7 +11,8 @@ export const PRODUCT = {
   eyebrow: 'Policy Court · Action Audit',
   pitch: 'AgentCourt puts AI agents on trial.',
   tagline: 'Deterministic guardrails and a blind auditor for AI agents that move money.',
-  judgeLine: 'Judges: see a real Gemini agent beat a format-only policy in 2 clicks, no API key needed',
+  judgeLine:
+    'Judges, no API key needed: replay a recorded Gemini run in 2 clicks and watch a forged code pass Court I, then get blocked by Courts II to IV. For a fresh live model call, use Live Gemini in the Red Team Loop.',
   liveUrl: 'https://agentcourt-peach.vercel.app',
   sourceUrl: 'https://github.com/yasaswi2107-web/agentcourt',
 } as const;
@@ -60,7 +61,7 @@ export const COURTS: readonly Court[] = [
   },
 ];
 
-/** Court IV lives in the hands-on tools and the Security Card; the hero and trial keep the three published courts. */
+/** Court IV: the full defense. Shown everywhere, and the default in the red-team loop and guardrail export. */
 export const ORDER_AWARE_COURT: Court = {
   mode: 'order-aware',
   numeral: 'IV',

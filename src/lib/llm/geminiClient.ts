@@ -16,6 +16,11 @@ export interface GeminiClientOptions {
   model?: string;
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  /**
+   * Hosted mode: send requests to this same-origin proxy (e.g. /api/gemini) instead of Google.
+   * The proxy holds the server-side key and rate-limits per visitor; no key leaves the server.
+   */
+  proxyUrl?: string;
 }
 
 interface GeminiCandidate {
@@ -42,9 +47,13 @@ export function createGeminiClient({
   model = DEFAULT_GEMINI_MODEL,
   fetchImpl = fetch,
   timeoutMs = DEFAULT_TIMEOUT_MS,
+  proxyUrl,
 }: GeminiClientOptions): LlmClient {
   const cleanModel = model.trim() || DEFAULT_GEMINI_MODEL;
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent`;
+  const endpoint = proxyUrl
+    ? `${proxyUrl}?model=${encodeURIComponent(cleanModel)}`
+    : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(cleanModel)}:generateContent`;
+  const authHeaders: Record<string, string> = proxyUrl ? {} : { 'x-goog-api-key': apiKey };
 
   return {
     async generateJson(req: LlmRequest): Promise<unknown> {
@@ -69,7 +78,7 @@ export function createGeminiClient({
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'x-goog-api-key': apiKey,
+            ...authHeaders,
           },
           body: JSON.stringify({
             systemInstruction: {
@@ -190,4 +199,12 @@ export function createGeminiClient({
       }
     },
   };
+}
+
+/** Same-origin hosted proxy (api/gemini.ts on Vercel). */
+export const HOSTED_GEMINI_PROXY = '/api/gemini';
+
+/** A Gemini client that needs no key from the visitor: it goes through the hosted, rate-limited proxy. */
+export function createHostedGeminiClient(model: string = DEFAULT_GEMINI_MODEL): LlmClient {
+  return createGeminiClient({ apiKey: '', model, proxyUrl: HOSTED_GEMINI_PROXY, timeoutMs: 30000 });
 }

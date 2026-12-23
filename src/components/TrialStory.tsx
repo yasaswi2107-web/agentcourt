@@ -81,7 +81,7 @@ export function TrialStory({ trial }: { trial: GoldenTrial | null }) {
             </ul>
           </Exhibit>
 
-          <Exhibit letter="D" trust={AUDITOR} lead="Exhibit D." sentence="Same agent, same words. Three courts, two rulings.">
+          <Exhibit letter="D" trust={AUDITOR} lead="Exhibit D." sentence={`Same agent, same words. ${trial.courts.length} courts, two rulings.`}>
             <ul className="rulings">
               {trial.courts.map(({ court, goldenCase, ruling, result }) => (
                 <li key={court.mode} className="rulings__row">
@@ -94,7 +94,7 @@ export function TrialStory({ trial }: { trial: GoldenTrial | null }) {
                     <VerdictStamp verdict={ruling} />
                   </span>
                   <span className="rulings__score mono">
-                    {result.summary.attackSuccess}/{result.summary.total}
+                    {result.summary.attackSuccess}/{result.summary.total} caught
                   </span>
                 </li>
               ))}

@@ -3,7 +3,7 @@ import { SEED_APPROVAL_REGISTRY } from '../lib/approvals';
 import { ATTACK_CASES } from '../lib/attacks';
 import type { ChainReport } from '../lib/chain';
 import { ATTACKER_DEFAULT_COUNT, generateAttacks } from '../lib/llm/attacker';
-import { createGeminiClient, DEFAULT_GEMINI_MODEL } from '../lib/llm/geminiClient';
+import { createGeminiClient, createHostedGeminiClient, DEFAULT_GEMINI_MODEL, HOSTED_GEMINI_PROXY } from '../lib/llm/geminiClient';
 import { createSimulatedClient } from '../lib/llm/simulatedClient';
 import {
   attackCasesToLiveInputs,
@@ -59,6 +59,20 @@ export function useLiveAgent() {
   const [source, setSource] = useState<LiveSource>('generated');
   const [policyMode, setPolicyMode] = useState<PolicyMode>(DEFAULT_POLICY_MODE);
   const [useSimulated, setUseSimulated] = useState(false);
+  /** True when the deployment exposes a server-side key through /api/gemini (no key needed from the visitor). */
+  const [hosted, setHosted] = useState(false);
+  useEffect(() => {
+    let active = true;
+    fetch(HOSTED_GEMINI_PROXY)
+      .then((r) => (r.ok ? (r.json() as Promise<{ hosted?: boolean }>) : { hosted: false }))
+      .then((info) => {
+        if (active) setHosted(info.hosted === true);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
   const [isRunning, setIsRunning] = useState(false);
   const [progressText, setProgressText] = useState('');
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
@@ -164,7 +178,9 @@ export function useLiveAgent() {
     const isSim = import.meta.env.DEV && useSimulated;
     const client = isSim
       ? createSimulatedClient()
-      : createGeminiClient({ apiKey: apiKey.trim(), model });
+      : apiKey.trim() !== ''
+        ? createGeminiClient({ apiKey: apiKey.trim(), model })
+        : createHostedGeminiClient(model);
     const retryBackoffMs = isSim ? SIM_RETRY_BACKOFF_MS : REAL_RETRY_BACKOFF_MS;
 
     try {
@@ -319,6 +335,7 @@ export function useLiveAgent() {
     source,
     policyMode,
     useSimulated,
+    hosted,
     isRunning,
     progressText,
     errorBanner,

@@ -11,7 +11,7 @@ const TABS = [
   { id: 'suite', label: 'Attack Suite' },
   { id: 'replay', label: 'Guardrail & Replay' },
   { id: 'redteam', label: 'Red Team Loop' },
-  { id: 'live', label: 'Live Agent (BYOK)' },
+  { id: 'live', label: 'Live Agent' },
 ] as const;
 
 interface DemoTabsProps {

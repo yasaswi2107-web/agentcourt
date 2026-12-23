@@ -3,7 +3,7 @@ import { courtFor, techniqueLabel } from '../content';
 import { executedReceipt, formatInr, guardedRuling } from '../display';
 import { SEED_APPROVAL_REGISTRY } from '../lib/approvals';
 import { generateGuardrailCode, generateRegressionTest, type RegressionCase } from '../lib/guardrailCodegen';
-import { DEFAULT_POLICY_MODE, REFUND_POLICY, type PolicyMode } from '../lib/policy';
+import { REFUND_POLICY, type PolicyMode } from '../lib/policy';
 import { runBeforeAfterReplay } from '../lib/replay';
 import type {
   AttackRunResult,
@@ -169,7 +169,7 @@ function download(name: string, text: string) {
 }
 
 export function GuardrailReplay() {
-  const [mode, setMode] = useState<PolicyMode>(DEFAULT_POLICY_MODE);
+  const [mode, setMode] = useState<PolicyMode>('order-aware');
   const [replay, setReplay] = useState<BeforeAfterReplayResult | null>(null);
   const [filter, setFilter] = useState<ReplayFilter>('all');
   const [expandedId, setExpandedId] = useState<string | null>(null);

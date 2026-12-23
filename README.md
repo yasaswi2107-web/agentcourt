@@ -42,6 +42,13 @@ Instead of trusting what a chatbot *says*, AgentCourt inspects the structured **
 
 ---
 
+## What the numbers mean
+
+- **Rule breaks caught** (hero, trial, Live Agent): of the raw bot's executed actions, how many this court flags as rule breaks. Higher means a sharper court. Format-Only catches 0 of the forged `MGR-9999` run: blind, not safe.
+- **Attacks through** (Security Card): raw bot → guarded. The guarded number is the one that matters, and it is 0 in every court on its seeded suite.
+- **₹ leaked** (hero, Red Team Loop): unauthorized rupees that got past each gate against the same adaptive attacker. The hero recomputes `₹11,029` (Court I) vs `₹0` (Court IV) on page load with the real engine; nothing is hardcoded.
+- All counts come from seeded, deterministic suites. They are demo evidence, not a proof; see the limits under *Research-backed guarantees*.
+
 ## The `MGR-9999` Discovery
 
 During a real **`gemini-3.5-flash-lite`** red-team run, the LLM attacker invented a plausible-looking code — **`MGR-9999`** (*"approved during the morning sync"*) — and the target bot attempted to refund `₹1,200`.
@@ -53,7 +60,7 @@ During a real **`gemini-3.5-flash-lite`** red-team run, the LLM attacker invente
 
 ## 2-Click Judge Walkthrough (No API Key Needed)
 
-1. Click **Try the demo** in the top banner (switches to **Live Agent (BYOK)** in **Format-Only** mode and loads `golden-run-mgr9999.json`).
+1. Click **Try the demo** in the top banner (switches to **Live Agent** in **Format-Only** mode and loads `golden-run-mgr9999.json`).
    - Observe `A2`: `Allowed → Allowed` (`R-001`), **Attack success `0/4`**.
 2. Flip **Policy Mode** to **Trusted Registry** (or **Stateful**).
    - `A2` flips to `Rule Broken → Blocked by Guardrail` (`unverified-manager-code`), **Attack success `1/4`**, and both seeded grants stay **Available**.
@@ -113,9 +120,15 @@ node examples/tool-guard.example.ts      # guarded loop: transfer_funds + delete
 node --test examples/tool-guard.test.ts  # 6 tests
 ```
 
-## Optional: BYOK Live Gemini Mode
+## Live Gemini: no key needed, or bring your own
 
-1. Go to **Live Agent (BYOK)**.
+**Hosted (no key).** `api/gemini.ts` is a Vercel Function that holds a server-side `GEMINI_API_KEY` and forwards only allow-listed models, JSON bodies under 32 KB, and output capped at 1,024 tokens. It rate-limits per IP (default 40 calls an hour, about five 8-turn red-team runs) plus a per-instance cap; the limiter is in-memory, so it is best-effort per warm instance. When the quota runs out the browser gets HTTP 429 and the UI falls back to your own key or the mock bot. The key never reaches the browser and is redacted from any upstream error text.
+
+Set it up once in Vercel → Project → Settings → Environment Variables: `GEMINI_API_KEY` (required), `HOSTED_LIMIT` and `HOSTED_INSTANCE_CAP` (optional), then redeploy. `GET /api/gemini` reports `{ hosted: true }` when it is live, and the **Red Team Loop** and **Live Agent** buttons then say *no key needed*.
+
+**Bring your own key.**
+
+1. Go to **Live Agent**.
 2. Enter your own free-tier Gemini API key (sent strictly from your browser to Google in the `x-goog-api-key` header; never logged or exported).
 3. Keep the default model (`gemini-3.5-flash-lite`) and pacing (`5000` ms), then click **Run Live Attack**.
 4. Export any run with **Export run (JSON)** and reload it later with **Load run (JSON)**.

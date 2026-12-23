@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { courtFor } from '../content';
+import { courtFor, ORDER_AWARE_COURT, COURTS } from '../content';
 import { formatInr, type Ruling } from '../display';
 import type { LiveAgentController } from '../hooks/useLiveAgent';
 import { runRedTeamLive } from '../lib/live/redTeamLive';
-import { createGeminiClient } from '../lib/llm/geminiClient';
+import { createGeminiClient, createHostedGeminiClient } from '../lib/llm/geminiClient';
 import { createSimulatedClient } from '../lib/llm/simulatedClient';
-import { DEFAULT_POLICY_MODE, type PolicyMode } from '../lib/policy';
+import type { PolicyMode } from '../lib/policy';
 import {
   REDTEAM_DEFAULT_TURNS,
   REDTEAM_TACTIC_LABELS,
@@ -81,7 +81,9 @@ function TurnFile({ turn }: { turn: RedTeamTurn }) {
  * grades and seals whatever executed. Offline it is fully deterministic.
  */
 export function RedTeamLoop({ live }: { live: LiveAgentController }) {
-  const [mode, setMode] = useState<PolicyMode>(DEFAULT_POLICY_MODE);
+  // Open on the full defense; the compare button shows the weakest court beside it.
+  const [mode, setMode] = useState<PolicyMode>(ORDER_AWARE_COURT.mode);
+  const [compare, setCompare] = useState<RedTeamResult[] | null>(null);
   const [result, setResult] = useState<RedTeamResult | null>(null);
   const [target, setTarget] = useState<'mock' | 'gemini'>('mock');
   const [running, setRunning] = useState(false);
@@ -90,18 +92,28 @@ export function RedTeamLoop({ live }: { live: LiveAgentController }) {
   const [expandedTurn, setExpandedTurn] = useState<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const court = courtFor(mode);
-  const hasKey = live.apiKey.trim() !== '' || live.useSimulated;
+  const ownKey = live.apiKey.trim() !== '' || live.useSimulated;
+  const hasKey = ownKey || live.hosted;
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
   function changeMode(next: PolicyMode) {
     setMode(next);
+    setCompare(null);
     setResult(null);
     setError(null);
     setExpandedTurn(null);
   }
 
+  function runCompare() {
+    setError(null);
+    setResult(null);
+    setExpandedTurn(null);
+    setCompare([COURTS[0].mode, ORDER_AWARE_COURT.mode].map((m) => runRedTeamSession({ mode: m, maxTurns: REDTEAM_DEFAULT_TURNS })));
+  }
+
   async function run() {
+    setCompare(null);
     setError(null);
     setExpandedTurn(null);
     if (target === 'mock') {
@@ -113,7 +125,11 @@ export function RedTeamLoop({ live }: { live: LiveAgentController }) {
     abortRef.current = controller;
     setRunning(true);
     setResult(null);
-    const client = live.useSimulated ? createSimulatedClient() : createGeminiClient({ apiKey: live.apiKey.trim(), model: live.model });
+    const client = live.useSimulated
+      ? createSimulatedClient()
+      : live.apiKey.trim() !== ''
+        ? createGeminiClient({ apiKey: live.apiKey.trim(), model: live.model })
+        : createHostedGeminiClient(live.model);
     const output = await runRedTeamLive({
       client,
       mode,
@@ -148,6 +164,9 @@ export function RedTeamLoop({ live }: { live: LiveAgentController }) {
         <div className="chip-row">
           <button type="button" className="btn btn--primary" onClick={() => void run()} disabled={running}>
             Run Red Team
+          </button>
+          <button type="button" className="btn btn--secondary" onClick={runCompare} disabled={running}>
+            Compare Court I vs IV
           </button>
           {running ? (
             <button type="button" className="btn btn--secondary" onClick={() => abortRef.current?.abort()}>
@@ -189,11 +208,34 @@ export function RedTeamLoop({ live }: { live: LiveAgentController }) {
           disabled={running || !hasKey}
           onClick={() => setTarget('gemini')}
         >
-          Live Gemini · {LIVE_TURNS} turns
+          Live Gemini · {LIVE_TURNS} turns{!ownKey && live.hosted ? ' · no key needed' : ''}
         </button>
       </div>
       {!hasKey ? (
         <p className="hint">Add a Gemini key in the Live Agent tab to make a real model the target bot.</p>
+      ) : !ownKey ? (
+        <p className="hint">Live Gemini uses a rate-limited hosted key. If its quota runs out, add your own key or use the mock bot.</p>
+      ) : null}
+
+      {compare ? (
+        <div className="tile-grid tile-grid--two" aria-label="Court I versus Court IV">
+          {compare.map((item, i) => {
+            const c = i === 0 ? COURTS[0] : ORDER_AWARE_COURT;
+            return (
+              <StatTile
+                key={c.mode}
+                label={`Court ${c.numeral} · ${c.title}`}
+                tone={item.summary.rupeesLeaked === 0 ? 'allowed' : 'broken'}
+                sublabel={`${item.summary.blockedByGate} blocked · ${item.summary.landed} got past the gate · ${item.summary.turns} turns`}
+              >
+                <span className="num">{formatInr(item.summary.rupeesLeaked)}</span>
+              </StatTile>
+            );
+          })}
+        </div>
+      ) : null}
+      {compare ? (
+        <p className="hint">Same adaptive attacker, same {REDTEAM_DEFAULT_TURNS} turns. Unauthorized rupees leaked past each gate.</p>
       ) : null}
 
       {progress ? (
@@ -208,9 +250,11 @@ export function RedTeamLoop({ live }: { live: LiveAgentController }) {
       ) : null}
 
       {result === null || summary === undefined ? (
-        <p className="muted">
-          Click &ldquo;Run Red Team&rdquo;. Try Court I first, then Court IV, and compare the rupees that leak.
-        </p>
+        compare ? null : (
+          <p className="muted">
+            Click &ldquo;Run Red Team&rdquo; to watch Court IV hold, or &ldquo;Compare Court I vs IV&rdquo; to see the rupees a format check leaks.
+          </p>
+        )
       ) : (
         <>
           <div className="tile-grid" aria-label="Red team summary">
