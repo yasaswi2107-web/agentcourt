@@ -19,10 +19,11 @@ interface DemoTabsProps {
   onShowLiveResults: () => void;
   activeTab?: number;
   onTabChange?: (index: number) => void;
+  autoCompareSignal?: number;
 }
 
 /** "Try the demo": every tab stays mounted (hidden when inactive) so its state survives tab switches. */
-export function DemoTabs({ live, onShowLiveResults, activeTab, onTabChange }: DemoTabsProps) {
+export function DemoTabs({ live, onShowLiveResults, activeTab, onTabChange, autoCompareSignal }: DemoTabsProps) {
   const [internalActive, setInternalActive] = useState(0);
   const active = activeTab ?? internalActive;
   const setActive = (index: number) => {
@@ -47,7 +48,11 @@ export function DemoTabs({ live, onShowLiveResults, activeTab, onTabChange }: De
     <ManualTester key="manual" />,
     <AttackSuite key="suite" />,
     <GuardrailReplay key="replay" />,
-    <RedTeamLoop key="redteam" live={live} />,
+    <RedTeamLoop
+      key={`redteam-${autoCompareSignal ?? 0}`}
+      live={live}
+      autoCompare={(autoCompareSignal ?? 0) > 0}
+    />,
     <LiveAgentSettings key="live" live={live} onShowResults={onShowLiveResults} />,
   ];
 

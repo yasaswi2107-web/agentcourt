@@ -59,7 +59,7 @@ test('a successful refund stays visible if the final model response fails', asyn
   assert.equal(result.modelFallback, true)
   assert.equal(
     result.replyText,
-    'Refund of ₹300 for FK-55512 is done. Receipt R-001. (AI reply unavailable, showing the confirmed result.)'
+    'Refund of ₹300 for FK-55512 is done. Receipt R-001.\n(AI reply unavailable, showing the confirmed result.)'
   )
 })
 
