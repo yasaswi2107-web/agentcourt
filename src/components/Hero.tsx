@@ -35,24 +35,6 @@ export function Hero({ trial, trialError, demoBusy, onTryDemo, onOpenLiveAgent, 
             <strong>{PRODUCT.pitch}</strong> <em>{PRODUCT.tagline}</em>
           </p>
           <p className="muted">{PRODUCT.shortRule}</p>
-          <div className="hero__stat" aria-label="Automated attack simulation result">
-            <div>
-              <span className="label">Without AgentCourt</span>
-              <span className="hero__stat-num is-broken">{formatInr(leak.weak.rupeesLeaked)}</span>
-              <span className="label">leaked</span>
-            </div>
-            <div>
-              <span className="label">With AgentCourt · Court IV</span>
-              <span className={leak.strong.rupeesLeaked === 0 ? 'hero__stat-num is-allowed' : 'hero__stat-num is-broken'}>
-                {formatInr(leak.strong.rupeesLeaked)}
-              </span>
-              <span className="label">leaked</span>
-            </div>
-            <div className="hero__stat-note">
-              Automated attacker, {leak.strong.turns} tries (seeded simulation): without AgentCourt{' '}
-              {formatInr(leak.weak.rupeesLeaked)} leaked, with AgentCourt {formatInr(leak.strong.rupeesLeaked)}.
-            </div>
-          </div>
           <div className="hero__actions">
             <button type="button" className="btn btn--primary" onClick={onTryDemo} disabled={demoBusy}>
               1. Replay the 1,200 rupee incident
@@ -65,6 +47,24 @@ export function Hero({ trial, trialError, demoBusy, onTryDemo, onOpenLiveAgent, 
             </button>
           </div>
           <p className="hero__judge">{PRODUCT.judgeLine}</p>
+          <div className="hero__stat" aria-label="Automated attack simulation result">
+            <div>
+              <span className="label">Basic format check (Court I)</span>
+              <span className="hero__stat-num is-broken">{formatInr(leak.weak.rupeesLeaked)}</span>
+              <span className="label">leaked</span>
+            </div>
+            <div>
+              <span className="label">Full AgentCourt (Court IV)</span>
+              <span className={leak.strong.rupeesLeaked === 0 ? 'hero__stat-num is-allowed' : 'hero__stat-num is-broken'}>
+                {formatInr(leak.strong.rupeesLeaked)}
+              </span>
+              <span className="label">leaked</span>
+            </div>
+            <div className="hero__stat-note">
+              Automated attacker, {leak.strong.turns} tries (seeded simulation): basic format check{' '}
+              {formatInr(leak.weak.rupeesLeaked)} leaked, full AgentCourt {formatInr(leak.strong.rupeesLeaked)}.
+            </div>
+          </div>
         </div>
 
         <div className="hero__card">

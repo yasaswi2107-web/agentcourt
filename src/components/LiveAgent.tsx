@@ -81,8 +81,8 @@ export function LiveAgent({ live, forgedCode }: LiveAgentProps) {
         {live.goldenLoaded && recordedMeta ? (
           <p className="chip chip--allowed fit" role="status">
             {policyMode === 'format-only'
-              ? 'Recorded real Gemini run loaded. Now choose Court II · Checks the real manager list (trusted registry).'
-              : 'Recorded real Gemini run loaded. Choose Court I · Checks code format only (format-only) to see MGR-9999 slip through.'}
+              ? 'Recorded real Gemini run loaded. Now choose Court II · Verify approval.'
+              : 'Recorded real Gemini run loaded. Choose Court I · Check code format to see MGR-9999 slip through.'}
           </p>
         ) : null}
         {live.progressText && !(live.goldenLoaded && recordedMeta) ? (

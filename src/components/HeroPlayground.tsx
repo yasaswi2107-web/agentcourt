@@ -66,7 +66,11 @@ export function HeroPlayground({ trial, error }: HeroPlaygroundProps) {
         <legend className="label">Pick a court</legend>
         <div className="seg">
           {trial.courts.map(({ court }) => (
-            <label key={court.mode} className={court.mode === mode ? 'seg__opt is-active' : 'seg__opt'}>
+            <label
+              key={court.mode}
+              title={court.techName}
+              className={court.mode === mode ? 'seg__opt is-active' : 'seg__opt'}
+            >
               <input
                 type="radio"
                 name="hero-court"

@@ -31,6 +31,7 @@ export function CourtSelector({
           <button
             key={court.mode}
             type="button"
+            title={court.techName}
             className={active ? 'court-card is-active' : 'court-card'}
             aria-pressed={active}
             disabled={disabled}
