@@ -109,7 +109,7 @@ export default function App() {
         <section id="evidence" className="section">
           <div className="container">
             <details>
-              <summary className="btn btn--secondary">
+              <summary className="btn btn--secondary evidence__summary">
                 More evidence: Security Card and Before &amp; After replay (per-court test suites)
               </summary>
               <div className="stack-lg">

@@ -2081,3 +2081,10 @@ select {
     width: 100%;
   }
 }
+
+/* Long "More evidence" toggle: wrap on small screens instead of overflowing. */
+.evidence__summary {
+  white-space: normal;
+  max-width: 100%;
+  text-align: left;
+}
