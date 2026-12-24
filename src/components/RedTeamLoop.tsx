@@ -97,11 +97,18 @@ export function RedTeamLoop({ live, autoCompare = false }: { live: LiveAgentCont
   const [error, setError] = useState<string | null>(null);
   const [expandedTurn, setExpandedTurn] = useState<number | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const compareResultRef = useRef<HTMLDivElement | null>(null);
   const court = courtFor(mode);
   const ownKey = live.apiKey.trim() !== '' || live.useSimulated;
   const hasKey = ownKey || live.hosted;
 
   useEffect(() => () => abortRef.current?.abort(), []);
+
+  useEffect(() => {
+    if (autoCompare && compare) {
+      compareResultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [autoCompare, compare]);
 
   function changeMode(next: PolicyMode) {
     setMode(next);
@@ -224,7 +231,11 @@ export function RedTeamLoop({ live, autoCompare = false }: { live: LiveAgentCont
       ) : null}
 
       {compare ? (
-        <div className="tile-grid tile-grid--two" aria-label="Court I versus Court IV">
+        <div
+          ref={compareResultRef}
+          className="tile-grid tile-grid--two"
+          aria-label="Court I versus Court IV"
+        >
           {compare.map((item, i) => {
             const c = i === 0 ? COURTS[0] : ORDER_AWARE_COURT;
             return (
