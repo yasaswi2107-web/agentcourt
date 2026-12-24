@@ -31,7 +31,7 @@ function formatBytes(bytes: number): string {
 function chainLabel(status: string): string {
   if (status === 'verified') return 'Chain verified';
   if (status === 'tampered') return 'Chain tampered';
-  return 'Unchained (legacy)';
+  return 'Recorded before receipt sealing';
 }
 
 interface LiveAgentSettingsProps {

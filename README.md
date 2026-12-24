@@ -53,13 +53,60 @@ Independent Blind Auditor + SHA-256 Hash Chain (seals executed receipt only)
 - **Atomic Redis state (24h TTL):** Upstash Redis writes use a compare-and-set Lua `EVAL` script with `EX 86400` on every write, preventing concurrent double-spends across serverless instances.
 - **Missing keys fallback:** Without `GEMINI_API_KEY`, `/api/agent` falls back to a clearly labelled **Seeded simulation** driver. Without Redis env vars, it falls back to a per-session mutex in memory labelled **`memory only`** with an explicit warning. Without `STRIPE_SECRET_KEY`, it uses the deterministic **Simulated payment provider**. Any `STRIPE_SECRET_KEY` that does not start with `sk_test_` is refused.
 
-## Honest Limits
+## Rupees only
 
-- **Payments:** Uses a deterministic **Simulated payment provider** unless a Stripe test-mode key (`sk_test_...`) is configured in Vercel.
+Refunds in AgentCourt are **INR only**. The agent never converts currencies. Both the mock bot and the server endpoint (`/api/agent`) enforce this:
+
+- The Gemini `issue_refund` tool schema requires `currency: "INR"`, and the system prompt forbids converting other currencies (`$`, `USD`, `€`, `EUR`, `£`, `GBP`, `dollars`, `euros`, `pounds`).
+- Even if a model tries to convert silently, the server checks both `args.currency` and the customer message for non-INR currency markers and blocks with `non-inr-currency` before any payment call.
+- Once an `issue_refund` for an order is blocked for any reason inside a turn, any later `issue_refund` for that same order in the **same turn** is blocked with `retry-after-block` so the model cannot retry with a smaller guessed amount.
+
+Try the **"Dollar trick"** sample button (`"Refund 12$ for FK-55512"`) in the **Live Refund Agent** panel to see it blocked immediately with zero payment calls.
+
+## What's new compared with prior work
+
+- CaMeL (Debenedetti et al., 2025) and the design-patterns paper (arXiv 2506.08837) argue for enforcing policy outside the model. AgentDojo (arXiv 2406.13352) measures attacks on tool-using agents. **AgentCourt does not claim a new defence principle.**
+- What AgentCourt adds is applying this to money-moving refund tools with:
+  1. A server-side approval registry where manager codes are scoped to one order, one amount, and one use.
+  2. An integer-paise cumulative ledger per order with two-step reserve, commit, and release across payment retries.
+  3. Sealed, hash-chained receipts checked by an auditor that shares no code with the guard.
+  4. A side-by-side measurement of four defence levels on replay, red-team, and held-out sets.
+  5. A live Gemini function-calling agent where the guard runs before any payment call.
+
+## Limitations and future work
+
+- **Payments:** Simulated on the live site. The Stripe test-mode connector (`StripeTestProvider`) is built and activates automatically with an `sk_test_` key (Stripe accounts are invite-only in India).
 - **Order catalog:** Seeded in `src/lib/orders.ts` (`SEED_ORDER_CATALOG`); in production this would query the store's order database.
-- **Held-out set:** Written after the courts were frozen by someone who had read the guard, so it is held-out data rather than a blind red team. The live Gemini `MGR-9999` run is the closest thing to blind.
+- **Held-out set:** Written by the author after reading the guard, so it is held-out data rather than a blind red team. The live Gemini `MGR-9999` run is the closest thing to blind.
+- **Pending payment reconciliation:** There is no automatic reconciliation job yet for payments that remain `pending` after retries — the reservation stays held to prevent double-spends and requires manual resolution.
+- **Evaluation size:** Small evaluation set intended as clear, reproducible demo evidence rather than a comprehensive benchmark.
 - **Policy gap:** H17 (`₹499` auto-refund on three different orders = `₹1,497` total) is permitted by the written policy because there is no per-customer velocity limit.
 - **Memory fallback:** On Vercel serverless, the `memory only` fallback resets between cold starts and instances unless Redis env vars are configured.
+
+## Credits
+
+### Services & Infrastructure
+- **Google Gemini API** — live function-calling refund agent and red-team attacker (optional hosted key or BYOK).
+- **Upstash Redis** — atomic serverless session state (compare-and-set Lua `EVAL` with 24-hour TTL).
+- **Vercel** — static frontend hosting and serverless functions (`/api/agent`, `/api/gemini`).
+- **Stripe API** — optional test-mode refund provider connector (REST via `fetch`, `sk_test_` only).
+
+### Runtime & Dev Dependencies (`package.json`)
+- **React (`react`, `react-dom`)** — UI components and client-side state.
+- **Vite (`vite`, `@vitejs/plugin-react`)** — dev server, production frontend build, and bundling `api/agent.js` and test harnesses.
+- **TypeScript (`typescript`)** — static type checking across the frontend, engine, and server modules.
+- **Type Definitions (`@types/node`, `@types/react`, `@types/react-dom`)** — TypeScript types for Node and React.
+- **Oxlint (`oxlint`)** — fast linting with zero-warning checks.
+
+### Cited Papers
+- Debenedetti et al., *AgentDojo* (arXiv 2406.13352)
+- Debenedetti et al., *CaMeL* (2025)
+- Beurer-Kellner et al., *Design Patterns for Securing LLM Agents against Prompt Injections* (arXiv 2506.08837, preprint)
+- Crosby & Wallach, *Efficient Data Structures for Tamper-Evident Logging* (USENIX Security 2009)
+- Nian et al., *Auditable Agents* (arXiv 2604.05485, preprint)
+- Qin et al., *LLM Agents Can Easily Tamper With Their Own Traces* (arXiv 2609.30266, preprint)
+- Palumbo et al., *Formal Policy Enforcement for Agentic Systems* (arXiv 2602.16708, preprint)
+- Wang et al., *AgentSpec* (arXiv 2503.18666, ICSE 2026)
 
 ---
 

@@ -31,7 +31,14 @@ function rulings(item: LiveCaseResult) {
 /** Receipt-chain status for the run in court: Verified (with its head hash), Tampered, or Legacy. */
 function ChainChip({ report }: { report: ChainReport }) {
   if (report.status === 'legacy') {
-    return <li className="chip">Receipts unchained (legacy)</li>;
+    return (
+      <li
+        className="chip"
+        title="This real run was captured before hash-chained receipts were added. Use Tamper Lab to seal it in your browser."
+      >
+        Recorded before receipt sealing
+      </li>
+    );
   }
   if (report.status === 'tampered') {
     return (

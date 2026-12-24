@@ -38,7 +38,6 @@ export default function App() {
   function compareDefenses() {
     setActiveTab(REDTEAM_TAB_INDEX);
     setAutoCompareSignal((n) => n + 1);
-    document.getElementById('demo')?.scrollIntoView({ block: 'start' });
   }
 
   return (
