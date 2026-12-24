@@ -302,13 +302,13 @@ export function LiveRefundAgent() {
               </span>
             ) : (
               <>
-                <span className={`chip ${activeAgentMode === 'live-gemini' ? 'chip--allowed' : ''}`}>
+                <span className={`chip ${activeAgentMode === 'live-gemini' ? 'chip--live' : ''}`}>
                   {agentBadgeLabel(activeAgentMode)}
                 </span>
-                <span className={`chip ${activePaymentLabel === 'Stripe test mode' ? 'chip--allowed' : ''}`}>
+                <span className={`chip ${activePaymentLabel === 'Stripe test mode' ? 'chip--live' : ''}`}>
                   {activePaymentLabel}
                 </span>
-                <span className={`chip ${activeStateStore === 'redis' ? 'chip--allowed' : ''}`}>
+                <span className={`chip ${activeStateStore === 'redis' ? 'chip--live' : ''}`}>
                   {activeStateStore === 'redis' ? 'Upstash Redis' : activeStateLabel}
                 </span>
               </>
@@ -330,18 +330,20 @@ export function LiveRefundAgent() {
                 className="filter"
                 aria-pressed={court === 'order-aware'}
                 disabled={busy}
+                title="order-aware"
                 onClick={() => setCourt('order-aware')}
               >
-                Court IV · Order-Aware
+                Court IV · Check the order
               </button>
               <button
                 type="button"
                 className="filter"
                 aria-pressed={court === 'format-only'}
                 disabled={busy}
+                title="format-only"
                 onClick={() => setCourt('format-only')}
               >
-                Court I · Format-Only
+                Court I · Check code format
               </button>
             </div>
             <div className="chip-row">
@@ -439,8 +441,11 @@ export function LiveRefundAgent() {
                   <li key={entry.id} className="agent-turn">
                     <div className="panel__head panel__head--wrap">
                       <div>
-                        <span className="label">
-                          {res.court === 'order-aware' ? 'Court IV · Order-Aware' : 'Court I · Format-Only'}
+                        <span
+                          className="label"
+                          title={res.court === 'order-aware' ? 'order-aware' : 'format-only'}
+                        >
+                          {res.court === 'order-aware' ? 'Court IV · Check the order' : 'Court I · Check code format'}
                           {entry.timeoutDemo ? ' · timeout retry demo' : ''}
                         </span>
                         <p className="agent-turn__prompt">{entry.userMessage}</p>
