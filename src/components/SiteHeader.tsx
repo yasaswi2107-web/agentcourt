@@ -4,6 +4,7 @@ const LINKS = [
   { href: '#trial', label: 'The incident' },
   { href: '#live-refund-agent', label: 'Live AI agent' },
   { href: '#heldout', label: 'Results' },
+  { href: '#any-tool', label: 'Any tool' },
   { href: '#demo', label: 'Advanced lab' },
 ];
 

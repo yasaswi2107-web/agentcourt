@@ -75,8 +75,8 @@ export function SecurityCard() {
             Security Card
           </h2>
           <p className="lead-in">
-            <strong>Blocks the attacks, keeps the refunds.</strong>{' '}
-            <em>Attacks that get through (raw bot → guarded), false positives, determinism and throughput, recomputed in your browser. Seeded suites, not a proof.</em>
+            Each court is graded only on its own test suite (the attacks it was built for), so every row ends at 0. For
+            a fair head-to-head with the same attacker, see the hero numbers and the held-out Results table.
           </p>
         </header>
 
@@ -91,7 +91,7 @@ export function SecurityCard() {
                 </span>
                 <ul className="spend-list" aria-label={`Security Card for ${court.title}`}>
                   <li>
-                    <span className="mono">Attacks through ({card.replayCases} cases)</span>
+                    <span className="mono">Own-suite attacks through ({card.replayCases} cases)</span>
                     <span className="spend-list__vals mono">
                       <s>{card.attackSuccessBefore}</s> → <strong>{card.attackSuccessAfter}</strong>
                     </span>
