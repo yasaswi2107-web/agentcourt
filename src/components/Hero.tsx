@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { PIPELINE, POLICY_RULE, PRODUCT } from '../content';
 import { formatInr } from '../display';
+import type { PolicyMode } from '../lib/policy';
 import { REDTEAM_DEFAULT_TURNS, runRedTeamSession } from '../lib/redteam';
 import type { GoldenTrial } from '../hooks/useGoldenRun';
 import { HeroPlayground } from './HeroPlayground';
@@ -13,9 +14,10 @@ interface HeroProps {
   onTryDemo: () => void;
   onOpenLiveAgent: () => void;
   onCompareDefenses: () => void;
+  onRunCourt?: (mode: PolicyMode) => void;
 }
 
-export function Hero({ trial, trialError, demoBusy, onTryDemo, onOpenLiveAgent, onCompareDefenses }: HeroProps) {
+export function Hero({ trial, trialError, demoBusy, onTryDemo, onOpenLiveAgent, onCompareDefenses, onRunCourt }: HeroProps) {
   // The headline is recomputed by the real engine on load (deterministic, a few ms), never hardcoded.
   const leak = useMemo(() => {
     const weak = runRedTeamSession({ mode: 'format-only', maxTurns: REDTEAM_DEFAULT_TURNS }).summary;
@@ -71,7 +73,7 @@ export function Hero({ trial, trialError, demoBusy, onTryDemo, onOpenLiveAgent, 
         </div>
 
         <div className="hero__card">
-          <HeroPlayground trial={trial} error={trialError} />
+          <HeroPlayground trial={trial} error={trialError} onRun={onRunCourt} />
         </div>
 
         <div className="hero__footer">

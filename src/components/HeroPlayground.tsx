@@ -8,9 +8,10 @@ import { VerdictStamp } from './VerdictStamp';
 interface HeroPlaygroundProps {
   trial: GoldenTrial | null;
   error: string | null;
+  onRun?: (mode: PolicyMode) => void;
 }
 
-export function HeroPlayground({ trial, error }: HeroPlaygroundProps) {
+export function HeroPlayground({ trial, error, onRun }: HeroPlaygroundProps) {
   const [mode, setMode] = useState<PolicyMode>('format-only');
   const [runs, setRuns] = useState(0);
   const card = useRef<HTMLDivElement>(null);
@@ -86,7 +87,14 @@ export function HeroPlayground({ trial, error }: HeroPlaygroundProps) {
       </fieldset>
 
       <div className="case-card__bench">
-        <button type="button" className="btn btn--primary" onClick={() => setRuns((n) => n + 1)}>
+        <button
+          type="button"
+          className="btn btn--primary"
+          onClick={() => {
+            setRuns((n) => n + 1);
+            onRun?.(mode);
+          }}
+        >
           Run Court {active.court.numeral}
         </button>
         <div className="case-card__score">

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BeyondRefunds } from './components/BeyondRefunds';
 import { DemoTabs } from './components/DemoTabs';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -11,8 +11,10 @@ import { SecurityCard } from './components/SecurityCard';
 import { SiteFooter } from './components/SiteFooter';
 import { SiteHeader } from './components/SiteHeader';
 import { TrialStory } from './components/TrialStory';
+import { ALL_COURTS } from './content';
 import { useGoldenTrial } from './hooks/useGoldenRun';
 import { useLiveAgent } from './hooks/useLiveAgent';
+import type { PolicyMode } from './lib/policy';
 
 const REDTEAM_TAB_INDEX = 3;
 
@@ -30,6 +32,35 @@ export default function App() {
   const { trial, error } = useGoldenTrial();
   const [activeTab, setActiveTab] = useState(0);
   const [autoCompareSignal, setAutoCompareSignal] = useState(0);
+  const [ranCourts, setRanCourts] = useState<Set<PolicyMode>>(() => new Set());
+  const runTimersRef = useRef<number[]>([]);
+
+  useEffect(
+    () => () => {
+      for (const id of runTimersRef.current) window.clearTimeout(id);
+      runTimersRef.current = [];
+    },
+    [],
+  );
+
+  const markRun = useCallback((mode: PolicyMode) => {
+    setRanCourts((prev) => {
+      if (prev.has(mode)) return prev;
+      const next = new Set(prev);
+      next.add(mode);
+      return next;
+    });
+  }, []);
+
+  const runRemainingCourts = useCallback(() => {
+    for (const id of runTimersRef.current) window.clearTimeout(id);
+    runTimersRef.current = [];
+    const remaining = ALL_COURTS.map((c) => c.mode).filter((m) => !ranCourts.has(m));
+    remaining.forEach((mode, index) => {
+      const id = window.setTimeout(() => markRun(mode), (index + 1) * 400);
+      runTimersRef.current.push(id);
+    });
+  }, [ranCourts, markRun]);
 
   function tryDemo() {
     void live.loadGoldenRun(true);
@@ -55,8 +86,9 @@ export default function App() {
           onTryDemo={tryDemo}
           onOpenLiveAgent={showServerAgent}
           onCompareDefenses={compareDefenses}
+          onRunCourt={markRun}
         />
-        <TrialStory trial={trial} />
+        <TrialStory trial={trial} ranCourts={ranCourts} onRunAll={runRemainingCourts} />
         <ErrorBoundary label="Choose the court">
           <LiveAgent live={live} forgedCode={trial?.forgedCode} />
         </ErrorBoundary>
