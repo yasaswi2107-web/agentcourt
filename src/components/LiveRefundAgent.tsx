@@ -52,6 +52,7 @@ interface AgentTurnResponse {
   stateStore: 'redis' | 'memory';
   stateStoreLabel: string;
   stateStoreWarning?: string;
+  modelFallback?: boolean;
   replyText: string;
   steps: AgentTraceStep[];
   chain: {
@@ -437,6 +438,11 @@ export function LiveRefundAgent() {
                     <p className="agent-turn__reply">
                       <strong>Agent reply:</strong> {renderSafeMarkdown(res.replyText)}
                     </p>
+                    {res.modelFallback ? (
+                      <p className="muted" role="status">
+                        AI reply unavailable, showing confirmed result
+                      </p>
+                    ) : null}
 
                     {res.steps.length > 0 ? (
                       <ol className="agent-timeline" aria-label="Tool call steps">
