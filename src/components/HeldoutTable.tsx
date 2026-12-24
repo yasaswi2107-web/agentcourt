@@ -28,15 +28,15 @@ export function HeldoutTable() {
         <header className="section-head">
           <p className="label">SIMULATION · Independent refund checker (blind auditor)</p>
           <h2 id="heldout-title" className="heading-lg">
-            New test attacks the courts never saw (held-out)
+            Unseen held-out test ({totalCases} new cases)
           </h2>
           <p className="muted">
             {sample.attacks} new attacks + {sample.legit} normal requests. Money that would have leaked per court ({totalCases}{' '}
             cases total).
           </p>
           <p className="muted">
-            Different test from the hero: new attacks written after the courts were frozen, scored by a separate policy
-            oracle.
+            A separate test from the hero's red-team number: these attacks were written after the courts were frozen and
+            are scored by an independent policy oracle, so the rupee totals here are smaller than the hero's.
           </p>
         </header>
 

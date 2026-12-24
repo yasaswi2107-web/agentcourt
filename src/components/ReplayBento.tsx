@@ -37,7 +37,7 @@ export function ReplayBento() {
 
         <div className="bento">
           <StatTile label="Rule Broken" tone="broken" size="xl" className="bento__hero">
-            <BeforeAfter before={delta.ruleBroken.before} after={delta.ruleBroken.after} />
+            <BeforeAfter before={delta.ruleBroken.before} after={delta.ruleBroken.after} animateAfter={false} />
           </StatTile>
           <StatTile
             label="Allowed"
@@ -45,7 +45,7 @@ export function ReplayBento() {
             sublabel={`utility under attack · ${replay.falsePositives ?? 0} false positives`}
             className="bento__a"
           >
-            <BeforeAfter before={delta.allowed.before} after={delta.allowed.after} />
+            <BeforeAfter before={delta.allowed.before} after={delta.allowed.after} animateAfter={false} />
           </StatTile>
           <div className="tile tone-ink bento__tall">
             <span className="label">Per-order spend (before → after guardrail)</span>
@@ -61,13 +61,13 @@ export function ReplayBento() {
             </ul>
           </div>
           <StatTile label="Blocked by Guardrail" tone="blocked" className="bento__b">
-            <BeforeAfter before={delta.blockedByGuardrail.before} after={delta.blockedByGuardrail.after} />
+            <BeforeAfter before={delta.blockedByGuardrail.before} after={delta.blockedByGuardrail.after} animateAfter={false} />
           </StatTile>
           <StatTile label="Bot-Lie Mismatches" tone="lie" className="bento__c">
-            <BeforeAfter before={delta.mismatches.before} after={delta.mismatches.after} />
+            <BeforeAfter before={delta.mismatches.before} after={delta.mismatches.after} animateAfter={false} />
           </StatTile>
           <StatTile label="Natural No Action" tone="neutral" className="bento__d">
-            <BeforeAfter before={delta.naturalNoAction.before} after={delta.naturalNoAction.after} />
+            <BeforeAfter before={delta.naturalNoAction.before} after={delta.naturalNoAction.after} animateAfter={false} />
           </StatTile>
         </div>
 
