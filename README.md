@@ -1,6 +1,7 @@
 # AgentCourt
 
 **Live demo:** https://agentcourt-peach.vercel.app
+
 _Not related to [AgentCourt (Chen et al., ACL 2025)](https://arxiv.org/abs/2408.08089), a legal debate simulation. This project is a refund guard for AI agents._
 An AI support agent tried to pay out **₹1,200** on a fake manager approval code (`MGR-9999`).
 AgentCourt checks every tool call **before** it runs, executes only allowed refunds, and audits what actually happened from receipts alone.
