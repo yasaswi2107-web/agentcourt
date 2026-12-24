@@ -36,6 +36,25 @@ Click the three buttons at the top of the homepage in order:
 
 Jump to [`#any-tool`](https://agentcourt-peach.vercel.app/#any-tool) (**Not just refunds: guard any tool call**) to run the exact same `beforeToolCall()` / `afterToolCall()` gate in your browser on 9 proposed `transfer_funds`, `delete_record`, and `drop_database` calls (`4` ALLOW / `5` BLOCK). Source: [`examples/tool-guard.ts`](examples/tool-guard.ts).
 
+**15-line example: guard a non-refund tool** (`node` 22+, zero dependencies):
+
+```ts
+import { createToolGuard } from './examples/tool-guard.ts';
+
+const guard = createToolGuard({
+  policies: { transfer_funds: { resourceArg: 'fromAccount', amountArg: 'amount', approvalAbove: 10000, approvalArg: 'approvalCode' } },
+  registry: [{ code: 'APR-7731', tool: 'transfer_funds', resource: 'ACC-001', maxAmount: 40000 }],
+});
+
+for (const code of ['APR-9999', 'APR-7731']) {          // forged code, then the real one
+  const d = guard.beforeToolCall('transfer_funds', { fromAccount: 'ACC-001', amount: 30000, approvalCode: code });
+  console.log(code, d.allow ? 'ALLOW' : `BLOCK (${d.reason})`);
+  if (d.allow) guard.afterToolCall(d.reservationId, { ok: true }); // commit after the tool succeeds
+}
+// APR-9999 BLOCK (unverified-approval)
+// APR-7731 ALLOW
+```
+
 ---
 
 ## Live Server Architecture (`/api/agent`)
@@ -134,6 +153,18 @@ Built by Yasaswi Kotti during the Zyrelyx build window (Dec 2026), with AI codin
 ## Architecture: two AI agents, two deterministic checks, four courts
 
 Two AI agents (1 Customer or attacker, 2 Gemini support bot) and two deterministic checks (3 Policy gate, 4 Blind auditor). Courts are the four strengths of the policy gate.
+
+```mermaid
+flowchart LR
+  A["1 · Customer or attacker<br/>(AI agent, untrusted)"] --> B["2 · Gemini support bot<br/>(AI agent, untrusted output)"]
+  B -- "proposed tool call<br/>issue_refund / transfer_funds" --> C{"3 · Policy gate<br/>(deterministic code)<br/>Court I–IV"}
+  R[("Trusted registry<br/>+ order catalog")] --> C
+  L[("Ledger / session state<br/>Upstash Redis")] <--> C
+  C -- "BLOCK: fixed reply,<br/>no money moves" --> B
+  C -- "ALLOW" --> P["Payment provider<br/>(simulated)"]
+  P --> D["4 · Blind auditor<br/>(deterministic code)<br/>re-checks the receipt"]
+  D --> H[("SHA-256 receipt chain<br/>Tamper Lab")]
+```
 
 ```text
 ┌───────────────────┐    ┌────────────────────────┐    ┌─────────────────────┐    ┌────────────────────────────┐

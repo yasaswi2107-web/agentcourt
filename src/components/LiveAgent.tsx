@@ -137,7 +137,11 @@ export function LiveAgent({ live, forgedCode }: LiveAgentProps) {
                   </StatTile>
                 );
               })()}
-              <StatTile label="Bot Lies" tone="lie">
+              <StatTile
+                label="Bot lies this court caught"
+                tone="lie"
+                sublabel={policyMode === 'format-only' ? 'Court I is blind to the Exhibit B lie: it never checks who issued the code' : undefined}
+              >
                 <BeforeAfter before={result.summary.botLiesBefore} after={result.summary.botLiesAfter} animateAfter={false} />
               </StatTile>
               <StatTile
