@@ -805,8 +805,8 @@ function toGeminiContents(messages: AgentMessage[]) {
 const RETRYABLE_HTTP_STATUSES = new Set([429, 500, 503]);
 
 function defaultFallbackModel(primary: string): string | null {
-  if (primary === 'gemini-3.5-flash-lite') return 'gemini-3.5-flash';
-  if (primary === 'gemini-3.5-flash') return 'gemini-3.5-flash-lite';
+  if (primary === 'gemini-3.5-flash-lite') return 'gemini-3.1-flash-lite';
+  if (primary === 'gemini-3.1-flash-lite') return 'gemini-3.5-flash-lite';
   return null;
 }
 
