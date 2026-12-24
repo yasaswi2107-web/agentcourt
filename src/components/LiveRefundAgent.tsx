@@ -281,13 +281,14 @@ export function LiveRefundAgent() {
       <div className="container stack-md">
         <header className="panel__head panel__head--wrap">
           <div>
-            <p className="label">Deployed server endpoint · /api/agent</p>
+            <p className="label">LIVE AI · Deployed server endpoint · /api/agent</p>
             <h2 id="live-refund-agent-title" className="heading-lg">
               Talk to the live refund agent
             </h2>
             <p className="muted">
               Every tool call runs on the server: Gemini proposes <code>lookup_order</code> or <code>issue_refund</code>,
-              the guardrail reserves code and budget before money moves, and the blind auditor seals the receipt.
+              the guardrail reserves code and budget before money moves, and the independent refund checker (blind
+              auditor) seals the receipt.
             </p>
           </div>
           <div className="chip-row" aria-label="Agent runtime status">

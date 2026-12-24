@@ -25,7 +25,7 @@ export function ReplayBento() {
       <div className="container stack-lg">
         <header className="section-head">
           <p className="label">
-            Court {STATEFUL.numeral} · {STATEFUL.title} · {replay.comparisons.length} cases
+            SIMULATION · Court {STATEFUL.numeral} · {STATEFUL.title} · {replay.comparisons.length} cases
           </p>
           <h2 id="replay-title" className="heading-lg">
             Before &amp; After Replay

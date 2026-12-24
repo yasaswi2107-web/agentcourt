@@ -10,7 +10,7 @@ const TABS = [
   { id: 'manual', label: 'Manual Tester' },
   { id: 'suite', label: 'Attack Suite' },
   { id: 'replay', label: 'Guardrail & Replay' },
-  { id: 'redteam', label: 'Red Team Loop' },
+  { id: 'redteam', label: 'Automated attack simulation (red team)' },
   { id: 'live', label: 'Live Agent' },
 ] as const;
 

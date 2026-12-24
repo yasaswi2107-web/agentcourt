@@ -26,13 +26,13 @@ export function HeldoutTable() {
     <section id="heldout" className="section" aria-labelledby="heldout-title">
       <div className="container stack-md">
         <header className="section-head">
-          <p className="label">Independent policy oracle</p>
+          <p className="label">SIMULATION · Independent refund checker (blind auditor)</p>
           <h2 id="heldout-title" className="heading-lg">
-            Held-out attacks
+            New test attacks the courts never saw (held-out)
           </h2>
           <p className="muted">
-            {totalCases} cases the courts never saw ({sample.attacks} attacks, {sample.legit} legit), scored by a
-            separate checker.
+            {sample.attacks} new attacks + {sample.legit} normal requests. Money that would have leaked per court ({totalCases}{' '}
+            cases total).
           </p>
         </header>
 

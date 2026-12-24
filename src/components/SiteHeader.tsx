@@ -1,10 +1,10 @@
 import { PRODUCT } from '../content';
 
 const LINKS = [
-  { href: '#trial', label: 'Trial of MGR-9999' },
-  { href: '#live-agent', label: 'Live Agent' },
-  { href: '#replay', label: 'Replay' },
-  { href: '#demo', label: 'Demo' },
+  { href: '#trial', label: 'The incident' },
+  { href: '#live-refund-agent', label: 'Live AI agent' },
+  { href: '#heldout', label: 'Results' },
+  { href: '#demo', label: 'Advanced lab' },
 ];
 
 export function SiteHeader() {

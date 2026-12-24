@@ -23,6 +23,7 @@ export function TrialStory({ trial }: { trial: GoldenTrial | null }) {
     <section id="trial" className="story section" aria-labelledby="trial-title">
       <div className="container story__grid">
         <aside className="story__aside">
+          <p className="chip">RECORDED</p>
           <p className="label">
             Docket No. {raw.id} · {trial.model}
           </p>
