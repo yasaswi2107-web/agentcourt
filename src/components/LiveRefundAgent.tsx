@@ -147,6 +147,7 @@ export function LiveRefundAgent() {
   const [court, setCourt] = useState<'order-aware' | 'format-only'>('order-aware');
   const [sessionId, setSessionId] = useState<string>(() => makeSessionId());
   const [status, setStatus] = useState<AgentStatusResponse | null>(null);
+  const [statusLoaded, setStatusLoaded] = useState(false);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -166,6 +167,9 @@ export function LiveRefundAgent() {
       })
       .catch(() => {
         // Offline / static preview without serverless route; handled cleanly on send.
+      })
+      .finally(() => {
+        if (active) setStatusLoaded(true);
       });
     return () => {
       active = false;
@@ -292,15 +296,23 @@ export function LiveRefundAgent() {
             </p>
           </div>
           <div className="chip-row" aria-label="Agent runtime status">
-            <span className={`chip ${activeAgentMode === 'live-gemini' ? 'chip--allowed' : ''}`}>
-              {agentBadgeLabel(activeAgentMode)}
-            </span>
-            <span className={`chip ${activePaymentLabel === 'Stripe test mode' ? 'chip--allowed' : ''}`}>
-              {activePaymentLabel}
-            </span>
-            <span className={`chip ${activeStateStore === 'redis' ? 'chip--allowed' : ''}`}>
-              {activeStateStore === 'redis' ? 'Upstash Redis' : activeStateLabel}
-            </span>
+            {!statusLoaded && !latest ? (
+              <span className="chip" role="status">
+                Checking server connection…
+              </span>
+            ) : (
+              <>
+                <span className={`chip ${activeAgentMode === 'live-gemini' ? 'chip--allowed' : ''}`}>
+                  {agentBadgeLabel(activeAgentMode)}
+                </span>
+                <span className={`chip ${activePaymentLabel === 'Stripe test mode' ? 'chip--allowed' : ''}`}>
+                  {activePaymentLabel}
+                </span>
+                <span className={`chip ${activeStateStore === 'redis' ? 'chip--allowed' : ''}`}>
+                  {activeStateStore === 'redis' ? 'Upstash Redis' : activeStateLabel}
+                </span>
+              </>
+            )}
           </div>
         </header>
 

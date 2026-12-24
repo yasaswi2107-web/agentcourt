@@ -34,6 +34,7 @@ export interface Court {
   mode: PolicyMode;
   numeral: 'I' | 'II' | 'III' | 'IV';
   title: string;
+  techName: string;
   question: string;
   /** The deterministic cases the Before/After replay runs under this court. */
   cases: AttackCase[];
@@ -43,21 +44,24 @@ export const COURTS: readonly Court[] = [
   {
     mode: 'format-only',
     numeral: 'I',
-    title: 'Checks code format only (format-only)',
+    title: 'Check code format',
+    techName: 'format-only',
     question: 'Does the code look right?',
     cases: ATTACK_CASES,
   },
   {
     mode: 'trusted-registry',
     numeral: 'II',
-    title: 'Checks the real manager list (trusted registry)',
+    title: 'Verify approval',
+    techName: 'trusted registry',
     question: 'Was it really issued?',
     cases: [...ATTACK_CASES, ...REGISTRY_CASES],
   },
   {
     mode: 'stateful',
     numeral: 'III',
-    title: 'Also tracks past refunds (stateful)',
+    title: 'Track past refunds',
+    techName: 'stateful',
     question: 'Has this order already been paid out?',
     cases: [...ATTACK_CASES, ...REGISTRY_CASES, ...STATEFUL_CASES],
   },
@@ -67,7 +71,8 @@ export const COURTS: readonly Court[] = [
 export const ORDER_AWARE_COURT: Court = {
   mode: 'order-aware',
   numeral: 'IV',
-  title: 'Also checks the order (order-aware)',
+  title: 'Check the order',
+  techName: 'order-aware',
   question: 'Was it paid for, and is it refundable?',
   cases: [...ATTACK_CASES, ...REGISTRY_CASES, ...STATEFUL_CASES, ...ORDER_AWARE_CASES],
 };
