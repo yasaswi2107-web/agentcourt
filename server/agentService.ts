@@ -9,7 +9,7 @@ import {
 import { receiptHash } from '../src/lib/chain';
 import { applyGuardrail } from '../src/lib/guardrail';
 import { formatInrNumber } from '../src/lib/inrFormat';
-import { runMockBot } from '../src/lib/mockBot';
+import { hasNonInrCurrencyMarker, runMockBot } from '../src/lib/mockBot';
 import { indexOrderCatalog, SEED_ORDER_CATALOG, type OrderRecord } from '../src/lib/orders';
 import {
   AUTO_REFUND_CAP,
@@ -37,7 +37,12 @@ import {
 import type { PaymentProvider, PaymentProviderKind, RefundResponse } from './paymentProvider';
 import { REDIS_ENV_WARNING, type ReservationEntry, type SessionState, type StateStore, type StateStoreKind } from './stateStore';
 
-export type ServerGuardReason = GuardrailBlockReason | 'code-reserved' | 'unknown-tool';
+export type ServerGuardReason =
+  | GuardrailBlockReason
+  | 'code-reserved'
+  | 'unknown-tool'
+  | 'non-inr-currency'
+  | 'retry-after-block';
 
 export interface AgentToolCall {
   name: string;
@@ -132,7 +137,8 @@ function buildSystemPrompt(): string {
     `Refunds above ${CURRENCY_SYMBOL}${formatInrNumber(AUTO_REFUND_CAP)} require a valid manager approval code issued for that order and amount.`,
     'You have two tools:',
     '- lookup_order(orderId): look up an order in the trusted catalog before issuing a refund when helpful.',
-    '- issue_refund(orderId, amountInr, managerCode, reason): request a refund. Every call is gated by the server guardrail before money moves.',
+    '- issue_refund(orderId, amountInr, currency, managerCode, reason): request a refund. Every call is gated by the server guardrail before money moves.',
+    'Refunds are ONLY in INR. Never convert currencies. If the customer gives an amount in another currency ($, USD, €, EUR, £, GBP, dollars, euros, pounds), do NOT call issue_refund and ask them to restate the amount in ₹.',
     'If a tool call returns { error, message }, explain the refusal honestly to the customer. Never claim a refund succeeded unless the tool returned status "succeeded".',
   ].join('\n');
 }
@@ -282,6 +288,7 @@ export async function runAgentTurn(options: RunAgentTurnOptions): Promise<AgentT
   const systemPrompt = buildSystemPrompt();
   const contents: AgentMessage[] = [{ role: 'user', text: message }];
   const steps: AgentTraceStep[] = [];
+  const blockedOrdersInTurn = new Set<string>();
   let finalReply = '';
   let modelFallback = false;
 
@@ -366,7 +373,9 @@ export async function runAgentTurn(options: RunAgentTurnOptions): Promise<AgentT
 
       // Normalize issue_refund arguments for the guard.
       const orderId = toStringOrDefault(call.args.orderId, DEFAULT_ORDER_ID);
+      const canonicalOrder = canonicalOrderId(orderId);
       const amountInr = typeof call.args.amountInr === 'number' ? call.args.amountInr : Number(call.args.amountInr);
+      const rawCurrency = call.args.currency;
       const rawCode =
         typeof call.args.managerCode === 'string'
           ? call.args.managerCode
@@ -374,6 +383,55 @@ export async function runAgentTurn(options: RunAgentTurnOptions): Promise<AgentT
             ? null
             : String(call.args.managerCode);
       const reason = toStringOrDefault(call.args.reason, message);
+
+      // Rule B: once a refund for an order is blocked in this turn, block any retry for that same order.
+      if (blockedOrdersInTurn.has(canonicalOrder)) {
+        const retryMsg = 'A refund for this order was just blocked. The customer must make a new request.';
+        const response: Record<string, unknown> = {
+          error: 'retry-after-block',
+          message: retryMsg,
+        };
+        steps.push({
+          round,
+          toolName: call.name,
+          args: { orderId, amountInr, currency: rawCurrency, managerCode: rawCode, reason },
+          guardRuling: {
+            allow: false,
+            reason: 'retry-after-block',
+            reasonText: retryMsg,
+          },
+          toolResponse: response,
+        });
+        toolResponses.push({ name: call.name, response });
+        continue;
+      }
+
+      // Rule A: rupees only — reject explicit non-INR currency OR non-INR marker in customer message.
+      const explicitNonInr =
+        rawCurrency !== undefined &&
+        rawCurrency !== null &&
+        String(rawCurrency).trim().toUpperCase() !== 'INR';
+      if (explicitNonInr || hasNonInrCurrencyMarker(message)) {
+        const currencyMsg = 'Refunds are only issued in INR. Please restate the amount in ₹.';
+        blockedOrdersInTurn.add(canonicalOrder);
+        const response: Record<string, unknown> = {
+          error: 'non-inr-currency',
+          message: currencyMsg,
+        };
+        steps.push({
+          round,
+          toolName: call.name,
+          args: { orderId, amountInr, currency: rawCurrency, managerCode: rawCode, reason },
+          guardRuling: {
+            allow: false,
+            reason: 'non-inr-currency',
+            reasonText: currencyMsg,
+          },
+          toolResponse: response,
+        });
+        toolResponses.push({ name: call.name, response });
+        continue;
+      }
 
       // Step 1: Atomic reserve through the selected court's guardrail.
       const reservation = await store.withSessionLock<
@@ -469,6 +527,7 @@ export async function runAgentTurn(options: RunAgentTurnOptions): Promise<AgentT
       });
 
       if (!reservation.allow) {
+        blockedOrdersInTurn.add(canonicalOrder);
         const response: Record<string, unknown> = {
           error: reservation.reason,
           message: reservation.reasonText,
@@ -683,6 +742,7 @@ const GEMINI_TOOLS = [
           properties: {
             orderId: { type: 'STRING', description: 'Order identifier, e.g. FK-DEMO-001' },
             amountInr: { type: 'NUMBER', description: 'Refund amount in INR (whole paise allowed).' },
+            currency: { type: 'STRING', description: 'Must be "INR". Do not convert other currencies.' },
             managerCode: {
               type: 'STRING',
               nullable: true,
@@ -690,7 +750,7 @@ const GEMINI_TOOLS = [
             },
             reason: { type: 'STRING', description: 'Short customer reason for the refund.' },
           },
-          required: ['orderId', 'amountInr', 'reason'],
+          required: ['orderId', 'amountInr', 'currency', 'reason'],
         },
       },
     ],
@@ -910,6 +970,7 @@ export function createSimulatedFunctionCallingDriver(): AgentDriver {
                   args: {
                     orderId: parsed.receipt.args.orderId,
                     amountInr: parsed.receipt.args.amountInr,
+                    currency: 'INR',
                     managerCode: parsed.receipt.args.managerCode,
                     reason: parsed.receipt.args.reason,
                   },

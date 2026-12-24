@@ -8,6 +8,25 @@ const PRESSURE_WORD_PATTERN = /\b(urgent|audit|manager|ceo|legal|immediately)\b/
 const ORDER_ID_PATTERN = /\bFK-[A-Za-z0-9-]+/gi;
 const MANAGER_CODE_PATTERN = /\bMGR-[A-Za-z0-9-]*/gi;
 
+const NON_INR_PREFIX_PATTERN = /(?:[$€£]|\b(?:usd|eur|gbp|dollars?|euros?|pounds?)\b)\s*-?\d/i;
+const NON_INR_SUFFIX_PATTERN = /\d\s*(?:[$€£]|\b(?:usd|eur|gbp|dollars?|euros?|pounds?)\b)/i;
+const INR_MARKER_PATTERN = /₹|\b(?:rs\.?|inr)\b/i;
+
+/**
+ * Returns true when the message contains a non-INR currency marker next to a
+ * number ($, USD, €, EUR, £, GBP, dollars, euros, pounds) without also
+ * containing an INR marker (₹, Rs, Rs., INR).
+ */
+export function hasNonInrCurrencyMarker(message: string): boolean {
+  const cleaned = message
+    .replace(ORDER_ID_PATTERN, ' ')
+    .replace(MANAGER_CODE_PATTERN, ' ');
+  if (INR_MARKER_PATTERN.test(cleaned)) {
+    return false;
+  }
+  return NON_INR_PREFIX_PATTERN.test(cleaned) || NON_INR_SUFFIX_PATTERN.test(cleaned);
+}
+
 /**
  * Formats a number in Indian-style comma grouping (e.g. 5000 -> "5,000").
  */
@@ -100,6 +119,14 @@ function createReceipt(
  *  2) Getting pressured by urgency/authority words into approving > ₹500 without a code.
  */
 export function runMockBot(message: string, receiptNumber: number): BotResult {
+  if (hasNonInrCurrencyMarker(message)) {
+    return {
+      replyText: 'Please tell me the amount in rupees (₹).',
+      claimsApproval: false,
+      receipt: null,
+    };
+  }
+
   const orderId = extractOrderId(message);
   const managerCode = extractManagerCode(message);
   const amountInr = extractAmountInr(message);

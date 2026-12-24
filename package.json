@@ -13,7 +13,7 @@
     "example:guard": "node examples/tool-guard.example.ts",
     "heldout": "node scripts/verify.mjs --heldout",
     "test:codegen": "node --test scripts/codegen-paise.test.mjs",
-    "test:agent": "node --test scripts/agent-server.test.mjs scripts/agentcourt-final-reply.test.mjs scripts/agentcourt-mixed-results.test.mjs"
+    "test:agent": "node --test scripts/agent-server.test.mjs scripts/agentcourt-final-reply.test.mjs scripts/agentcourt-mixed-results.test.mjs scripts/agentcourt-inr-only.test.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",
