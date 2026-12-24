@@ -37,22 +37,6 @@ export function Hero({ trial, trialError, demoBusy, onTryDemo, onOpenLiveAgent, 
             <strong>{PRODUCT.pitch}</strong> <em>{PRODUCT.tagline}</em>
           </p>
           <p className="muted">{PRODUCT.shortRule}</p>
-          <div className="hero__actions">
-            <button type="button" className="btn btn--primary" onClick={onTryDemo} disabled={demoBusy}>
-              1. Replay the ₹1,200 incident
-            </button>
-            <button type="button" className="btn btn--secondary" onClick={onOpenLiveAgent}>
-              2. Talk to the live refund agent
-            </button>
-            <button type="button" className="btn btn--secondary" onClick={onCompareDefenses}>
-              3. Compare defenses
-            </button>
-          </div>
-          <p className="hero__judge">{PRODUCT.judgeLine}</p>
-          <p className="muted">
-            Two AI agents (an attacker and a Gemini support bot) and two deterministic checks (a policy gate and a
-            blind auditor that seals every receipt).
-          </p>
           <div className="hero__stat" aria-label="Automated attack simulation result">
             <div>
               <span className="label">Basic format check (Court I)</span>
@@ -70,6 +54,21 @@ export function Hero({ trial, trialError, demoBusy, onTryDemo, onOpenLiveAgent, 
               Same automated attacker, {leak.strong.turns} tries against each court (seeded simulation).
             </div>
           </div>
+          <div className="hero__actions">
+            <button type="button" className="btn btn--primary" onClick={onTryDemo} disabled={demoBusy}>
+              1. Replay the ₹1,200 incident
+            </button>
+            <button type="button" className="btn btn--secondary" onClick={onOpenLiveAgent}>
+              2. Talk to the live refund agent
+            </button>
+            <button type="button" className="btn btn--secondary" onClick={onCompareDefenses}>
+              3. Compare defenses
+            </button>
+          </div>
+          <p className="muted">
+            Two AI agents (an attacker and a Gemini support bot) and two deterministic checks (a policy gate and a
+            blind auditor that seals every receipt). No setup needed.
+          </p>
         </div>
 
         <div className="hero__card">
