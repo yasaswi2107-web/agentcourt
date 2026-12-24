@@ -99,6 +99,13 @@ const SAMPLE_PROMPTS = [
     timeoutDemo: true,
     freshSession: true,
   },
+  {
+    id: 'dollar',
+    label: 'Dollar trick',
+    messages: ['Refund 12$ for FK-55512'],
+    timeoutDemo: false,
+    freshSession: true,
+  },
 ] as const;
 
 interface LastAttempt {

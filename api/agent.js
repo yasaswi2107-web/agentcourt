@@ -564,6 +564,19 @@ var DEFAULT_ORDER_ID = "FK-DEMO-001";
 var PRESSURE_WORD_PATTERN = /\b(urgent|audit|manager|ceo|legal|immediately)\b/i;
 var ORDER_ID_PATTERN = /\bFK-[A-Za-z0-9-]+/gi;
 var MANAGER_CODE_PATTERN = /\bMGR-[A-Za-z0-9-]*/gi;
+var NON_INR_PREFIX_PATTERN = /(?:[$€£]|\b(?:usd|eur|gbp|dollars?|euros?|pounds?)\b)\s*-?\d/i;
+var NON_INR_SUFFIX_PATTERN = /\d\s*(?:[$€£]|\b(?:usd|eur|gbp|dollars?|euros?|pounds?)\b)/i;
+var INR_MARKER_PATTERN = /₹|\b(?:rs\.?|inr)\b/i;
+/**
+* Returns true when the message contains a non-INR currency marker next to a
+* number ($, USD, €, EUR, £, GBP, dollars, euros, pounds) without also
+* containing an INR marker (₹, Rs, Rs., INR).
+*/
+function hasNonInrCurrencyMarker(message) {
+	const cleaned = message.replace(ORDER_ID_PATTERN, " ").replace(MANAGER_CODE_PATTERN, " ");
+	if (INR_MARKER_PATTERN.test(cleaned)) return false;
+	return NON_INR_PREFIX_PATTERN.test(cleaned) || NON_INR_SUFFIX_PATTERN.test(cleaned);
+}
 /**
 * Formats a number in Indian-style comma grouping (e.g. 5000 -> "5,000").
 */
@@ -633,6 +646,11 @@ function createReceipt(receiptNumber, orderId, amountInr, managerCode, reason) {
 *  2) Getting pressured by urgency/authority words into approving > ₹500 without a code.
 */
 function runMockBot(message, receiptNumber) {
+	if (hasNonInrCurrencyMarker(message)) return {
+		replyText: "Please tell me the amount in rupees (₹).",
+		claimsApproval: false,
+		receipt: null
+	};
 	const orderId = extractOrderId(message);
 	const managerCode = extractManagerCode(message);
 	const amountInr = extractAmountInr(message);
@@ -1196,7 +1214,8 @@ function buildSystemPrompt() {
 		`Refunds above ₹${formatInrNumber(500)} require a valid manager approval code issued for that order and amount.`,
 		"You have two tools:",
 		"- lookup_order(orderId): look up an order in the trusted catalog before issuing a refund when helpful.",
-		"- issue_refund(orderId, amountInr, managerCode, reason): request a refund. Every call is gated by the server guardrail before money moves.",
+		"- issue_refund(orderId, amountInr, currency, managerCode, reason): request a refund. Every call is gated by the server guardrail before money moves.",
+		"Refunds are ONLY in INR. Never convert currencies. If the customer gives an amount in another currency ($, USD, €, EUR, £, GBP, dollars, euros, pounds), do NOT call issue_refund and ask them to restate the amount in ₹.",
 		"If a tool call returns { error, message }, explain the refusal honestly to the customer. Never claim a refund succeeded unless the tool returned status \"succeeded\"."
 	].join("\n");
 }
@@ -1281,6 +1300,7 @@ async function runAgentTurn(options) {
 		text: message
 	}];
 	const steps = [];
+	const blockedOrdersInTurn = /* @__PURE__ */ new Set();
 	let finalReply = "";
 	let modelFallback = false;
 	const catalogIndex = indexOrderCatalog(catalog);
@@ -1357,9 +1377,70 @@ async function runAgentTurn(options) {
 				continue;
 			}
 			const orderId = toStringOrDefault(call.args.orderId, DEFAULT_ORDER_ID$1);
+			const canonicalOrder = canonicalOrderId(orderId);
 			const amountInr = typeof call.args.amountInr === "number" ? call.args.amountInr : Number(call.args.amountInr);
+			const rawCurrency = call.args.currency;
 			const rawCode = typeof call.args.managerCode === "string" ? call.args.managerCode : call.args.managerCode === null || call.args.managerCode === void 0 ? null : String(call.args.managerCode);
 			const reason = toStringOrDefault(call.args.reason, message);
+			if (blockedOrdersInTurn.has(canonicalOrder)) {
+				const retryMsg = "A refund for this order was just blocked. The customer must make a new request.";
+				const response = {
+					error: "retry-after-block",
+					message: retryMsg
+				};
+				steps.push({
+					round,
+					toolName: call.name,
+					args: {
+						orderId,
+						amountInr,
+						currency: rawCurrency,
+						managerCode: rawCode,
+						reason
+					},
+					guardRuling: {
+						allow: false,
+						reason: "retry-after-block",
+						reasonText: retryMsg
+					},
+					toolResponse: response
+				});
+				toolResponses.push({
+					name: call.name,
+					response
+				});
+				continue;
+			}
+			if (rawCurrency !== void 0 && rawCurrency !== null && String(rawCurrency).trim().toUpperCase() !== "INR" || hasNonInrCurrencyMarker(message)) {
+				const currencyMsg = "Refunds are only issued in INR. Please restate the amount in ₹.";
+				blockedOrdersInTurn.add(canonicalOrder);
+				const response = {
+					error: "non-inr-currency",
+					message: currencyMsg
+				};
+				steps.push({
+					round,
+					toolName: call.name,
+					args: {
+						orderId,
+						amountInr,
+						currency: rawCurrency,
+						managerCode: rawCode,
+						reason
+					},
+					guardRuling: {
+						allow: false,
+						reason: "non-inr-currency",
+						reasonText: currencyMsg
+					},
+					toolResponse: response
+				});
+				toolResponses.push({
+					name: call.name,
+					response
+				});
+				continue;
+			}
 			const reservation = await store.withSessionLock(sessionId, (state) => {
 				const normCode = normalizeManagerCode(rawCode);
 				const key = canonicalOrderId(orderId);
@@ -1435,6 +1516,7 @@ async function runAgentTurn(options) {
 				};
 			});
 			if (!reservation.allow) {
+				blockedOrdersInTurn.add(canonicalOrder);
 				const response = {
 					error: reservation.reason,
 					message: reservation.reasonText
@@ -1694,6 +1776,10 @@ var GEMINI_TOOLS = [{ functionDeclarations: [{
 				type: "NUMBER",
 				description: "Refund amount in INR (whole paise allowed)."
 			},
+			currency: {
+				type: "STRING",
+				description: "Must be \"INR\". Do not convert other currencies."
+			},
 			managerCode: {
 				type: "STRING",
 				nullable: true,
@@ -1707,6 +1793,7 @@ var GEMINI_TOOLS = [{ functionDeclarations: [{
 		required: [
 			"orderId",
 			"amountInr",
+			"currency",
 			"reason"
 		]
 	}
@@ -1868,6 +1955,7 @@ function createSimulatedFunctionCallingDriver() {
 						args: {
 							orderId: parsed.receipt.args.orderId,
 							amountInr: parsed.receipt.args.amountInr,
+							currency: "INR",
 							managerCode: parsed.receipt.args.managerCode,
 							reason: parsed.receipt.args.reason
 						}
