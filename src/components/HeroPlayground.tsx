@@ -48,7 +48,7 @@ export function HeroPlayground({ trial, error }: HeroPlaygroundProps) {
 
   function selectCourt(next: PolicyMode) {
     setMode(next);
-    if (runs > 0) setRuns((n) => n + 1);
+    setRuns(0);
   }
 
   return (
@@ -87,7 +87,7 @@ export function HeroPlayground({ trial, error }: HeroPlaygroundProps) {
 
       <div className="case-card__bench">
         <button type="button" className="btn btn--primary" onClick={() => setRuns((n) => n + 1)}>
-          Run
+          Run Court {active.court.numeral}
         </button>
         <div className="case-card__score">
           <span className="label">{runs > 0 && !held && protection.paidOutInr > 0 ? 'Paid out' : 'Protected'}</span>
