@@ -941,9 +941,10 @@ select {
 }
 .rulings__row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(140px, 1fr) minmax(0, auto) auto;
   align-items: center;
-  gap: 16px;
+  column-gap: 16px;
+  row-gap: 8px;
   padding-block: 12px;
   border-bottom: var(--hair);
 }
@@ -952,6 +953,8 @@ select {
   display: flex;
   align-items: baseline;
   min-width: 0;
+  overflow-wrap: break-word;
+  padding-right: 4px;
 }
 .rulings__num {
   display: inline-block;
@@ -961,8 +964,11 @@ select {
 }
 .rulings__stamps {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
   align-items: center;
+  min-width: 0;
 }
 .rulings__score {
   text-align: right;
@@ -1886,6 +1892,22 @@ select {
 .case-card__score-sub {
   font-size: 12px;
   color: var(--ink-muted);
+}
+
+.hint {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
+@media (max-width: 1180px) {
+  .rulings__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .rulings__stamps {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-content: flex-start;
+  }
 }
 
 /* ---------- Held-out results table ---------- */

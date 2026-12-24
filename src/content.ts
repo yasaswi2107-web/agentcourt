@@ -14,7 +14,7 @@ export const PRODUCT = {
     'An AI support agent was tricked into approving a ₹1,200 refund with a fake manager code. AgentCourt checks every refund the AI tries to make, before any money moves.',
   shortRule: 'Rule: refunds up to ₹500 are automatic. Above ₹500 needs a real manager code.',
   judgeLine:
-    'No setup needed. Start with button 1 (recorded real Gemini run), then button 2 (talk to the live AI agent), then button 3 (compare defences).',
+    'No setup needed. Start with button 1 (recorded real Gemini run), then button 2 (talk to the live AI agent), then button 3 (compare defenses).',
   liveUrl: 'https://agentcourt-peach.vercel.app',
   sourceUrl: 'https://github.com/yasaswi2107-web/agentcourt',
 } as const;
@@ -24,10 +24,10 @@ export const POLICY_RULE = `Refunds up to ${REFUND_POLICY.currencySymbol}${REFUN
 export type TrustKind = 'input' | 'output' | 'gate' | 'auditor';
 
 export const PIPELINE: ReadonlyArray<{ kind: TrustKind; label: string }> = [
-  { kind: 'input', label: 'Agent 1 · Customer or attacker' },
-  { kind: 'output', label: 'Agent 2 · Gemini support bot' },
-  { kind: 'gate', label: 'Agent 3 · Policy gate' },
-  { kind: 'auditor', label: 'Agent 4 · Blind auditor' },
+  { kind: 'input', label: 'AI agent · Customer or attacker' },
+  { kind: 'output', label: 'AI agent · Gemini support bot' },
+  { kind: 'gate', label: 'Check · Policy gate (code)' },
+  { kind: 'auditor', label: 'Check · Blind auditor (code)' },
 ];
 
 export interface Court {

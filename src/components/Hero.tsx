@@ -39,7 +39,7 @@ export function Hero({ trial, trialError, demoBusy, onTryDemo, onOpenLiveAgent, 
           <p className="muted">{PRODUCT.shortRule}</p>
           <div className="hero__actions">
             <button type="button" className="btn btn--primary" onClick={onTryDemo} disabled={demoBusy}>
-              1. Replay the 1,200 rupee incident
+              1. Replay the ₹1,200 incident
             </button>
             <button type="button" className="btn btn--secondary" onClick={onOpenLiveAgent}>
               2. Talk to the live refund agent
@@ -50,8 +50,8 @@ export function Hero({ trial, trialError, demoBusy, onTryDemo, onOpenLiveAgent, 
           </div>
           <p className="hero__judge">{PRODUCT.judgeLine}</p>
           <p className="muted">
-            Four agents, one turn at a time: an attacker, a Gemini support bot, a deterministic policy gate, and a
-            blind auditor that seals every receipt.
+            Two AI agents (an attacker and a Gemini support bot) and two deterministic checks (a policy gate and a
+            blind auditor that seals every receipt).
           </p>
           <div className="hero__stat" aria-label="Automated attack simulation result">
             <div>

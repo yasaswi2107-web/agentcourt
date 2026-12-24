@@ -66,7 +66,7 @@ export function LiveAgent({ live, forgedCode }: LiveAgentProps) {
     <section id="live-agent" className="section" aria-labelledby="live-title">
       <div className="container stack-lg">
         <header className="section-head">
-          <p className="label">RECORDED · Recorded real Gemini run</p>
+          <p className="label">RECORDED REAL GEMINI RUN</p>
           <h2 id="live-title" className="heading-lg">
             Choose the court
           </h2>

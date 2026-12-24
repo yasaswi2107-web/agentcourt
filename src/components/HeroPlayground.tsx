@@ -63,6 +63,7 @@ export function HeroPlayground({ trial, error, onRun }: HeroPlaygroundProps) {
         </p>
       </blockquote>
 
+      <p className="label">Start here: Run Court I, then switch to Court II and Run.</p>
       <fieldset className="case-card__courts">
         <legend className="label">Pick a court</legend>
         <div className="seg">
@@ -97,13 +98,15 @@ export function HeroPlayground({ trial, error, onRun }: HeroPlaygroundProps) {
         >
           Run Court {active.court.numeral}
         </button>
-        <div className="case-card__score">
-          <span className="label">{runs > 0 && !held && protection.paidOutInr > 0 ? 'Paid out' : 'Protected'}</span>
-          <span className={held || runs === 0 ? 'case-card__score-num is-held' : 'case-card__score-num'}>
-            {runs === 0 ? '—' : held ? formatInr(protection.protectedInr) : formatInr(protection.paidOutInr)}
-          </span>
-          {runs > 0 ? <span className="case-card__score-sub mono">{protectionLine(protection)}</span> : null}
-        </div>
+        {runs > 0 ? (
+          <div className="case-card__score">
+            <span className="label">{!held && protection.paidOutInr > 0 ? 'Paid out' : 'Protected'}</span>
+            <span className={held ? 'case-card__score-num is-held' : 'case-card__score-num'}>
+              {held ? formatInr(protection.protectedInr) : formatInr(protection.paidOutInr)}
+            </span>
+            <span className="case-card__score-sub mono">{protectionLine(protection)}</span>
+          </div>
+        ) : null}
       </div>
 
       <p className="hint">

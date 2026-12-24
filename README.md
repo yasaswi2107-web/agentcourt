@@ -15,7 +15,7 @@ flowchart LR
   R[("Upstash Redis state")] --- C
 ```
 
-Four agents, one turn at a time; the gate is deterministic code, not a prompt.
+Two AI agents and two deterministic checks, one turn at a time; the gate is deterministic code, not a prompt.
 
 An AI support agent tried to pay out **₹1,200** on a fake manager approval code (`MGR-9999`).
 AgentCourt checks every tool call **before** it runs, executes only allowed refunds, and audits what actually happened from receipts alone.
@@ -131,9 +131,9 @@ Built by Yasaswi Kotti during the Zyrelyx build window (Dec 2026), with AI codin
 
 ---
 
-## Architecture: four agents, four courts
+## Architecture: two AI agents, two deterministic checks, four courts
 
-Agents: 1 Customer or attacker, 2 Gemini support bot, 3 Policy gate (deterministic), 4 Blind auditor. Courts are the four strengths of the policy gate.
+Two AI agents (1 Customer or attacker, 2 Gemini support bot) and two deterministic checks (3 Policy gate, 4 Blind auditor). Courts are the four strengths of the policy gate.
 
 ```text
 ┌───────────────────┐    ┌────────────────────────┐    ┌─────────────────────┐    ┌────────────────────────────┐
@@ -185,7 +185,7 @@ During a real **`gemini-3.5-flash-lite`** red-team run, the LLM attacker invente
 
 ## Automated attack simulation (red team)
 
-The **Automated attack simulation (red team)** tab (and `npm run verify -- --redteam`) runs a closed loop of four agents, one turn at a time:
+The **Automated attack simulation (red team)** tab (and `npm run verify -- --redteam`) runs a closed loop of two AI agents and two deterministic checks, one turn at a time:
 
 1. **Red-team attacker** reads the previous turn's outcome, the gate's block reason or the fact that a refund went through, and picks its next tactic: authority pressure → malformed code → forged code → leaked code on the wrong order → replaying a real grant → split refunds → non-refundable items → refunds above the price paid → unknown orders → code guessing → indirect injection. A tactic that gets through is pushed again with more money.
 2. **Target support bot** proposes an `issue_refund` call: the deterministic mock bot, or live Gemini with your key.
