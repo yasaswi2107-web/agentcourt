@@ -122,7 +122,7 @@ export function LiveAgentSettings({ live, onShowResults }: LiveAgentSettingsProp
     const cases = await live.loadGoldenRun();
     if (cases === null) return;
     setUpload(null);
-    setGoldenStatus(`Golden run loaded: ${cases} recorded Gemini cases are now in Choose the court.`);
+    setGoldenStatus(`Recorded real Gemini run loaded: ${cases} recorded Gemini cases are now in Choose the court.`);
     onShowResults();
   }
 
@@ -147,10 +147,10 @@ export function LiveAgentSettings({ live, onShowResults }: LiveAgentSettingsProp
           onClick={() => void loadGolden()}
           disabled={live.isRunning || live.loadingGolden}
         >
-          {live.loadingGolden ? 'Loading…' : 'Load Golden Run (MGR-9999)'}
+          {live.loadingGolden ? 'Loading…' : 'Load recorded real Gemini run (MGR-9999)'}
         </button>
         <a className="btn btn--ghost" href={GOLDEN_URL} download={GOLDEN_PATH}>
-          Download Golden Run (JSON)
+          Download recorded real Gemini run (JSON)
         </a>
       </div>
       {goldenStatus ? (

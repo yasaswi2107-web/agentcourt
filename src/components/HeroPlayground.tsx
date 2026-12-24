@@ -19,7 +19,7 @@ export function HeroPlayground({ trial, error }: HeroPlaygroundProps) {
     return (
       <div className="case-card">
         <p className="case-card__pending mono" role={error ? 'alert' : 'status'}>
-          {error ?? 'Loading the golden run…'}
+          {error ?? 'Loading the recorded real Gemini run…'}
         </p>
       </div>
     );

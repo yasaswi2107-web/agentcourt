@@ -27,8 +27,8 @@ const LIVE_TURNS = 8;
 const AGENTS = [
   { kind: 'input', label: '1 · Red-team attacker' },
   { kind: 'output', label: '2 · Target support bot' },
-  { kind: 'gate', label: '3 · Policy gate' },
-  { kind: 'auditor', label: '4 · Blind auditor + chain' },
+  { kind: 'gate', label: '3 · Refund safety check (policy gate)' },
+  { kind: 'auditor', label: '4 · Independent refund checker (blind auditor) + chain' },
 ] as const;
 
 function ruling(turn: RedTeamTurn): Ruling {
@@ -58,7 +58,7 @@ function TurnFile({ turn }: { turn: RedTeamTurn }) {
         )}
       </div>
       <div className="stage">
-        <span className="label label--ink">Gate, then blind auditor</span>
+        <span className="label label--ink">Refund safety check (policy gate), then independent refund checker (blind auditor)</span>
         {guardrail?.blocked ? (
           <GateRuling guardrail={guardrail} />
         ) : turn.sealedReceipt ? (
@@ -165,12 +165,13 @@ export function RedTeamLoop({ live, autoCompare = false }: { live: LiveAgentCont
       <header className="panel__head panel__head--wrap">
         <div>
           <p className="label">
-            Red Team · Court {court.numeral} · {court.title}
+            SIMULATION · Automated attack simulation · Court {court.numeral} · {court.title}
           </p>
-          <h3 className="heading-md">Adaptive Red-Team Loop</h3>
+          <h3 className="heading-md">Automated attack simulation (red team)</h3>
           <p className="muted">
-            Four agents, one turn at a time. The attacker reads why it was blocked and changes tactic. The gate rules
-            before anything executes. The blind auditor grades every executed receipt by Court IV rules and seals it
+            Four agents, one turn at a time. The attacker reads why it was blocked and changes tactic. The refund safety
+            check (policy gate) rules before anything executes. The independent refund checker (blind auditor) grades
+            every executed receipt by Court IV rules and seals it
             into the SHA-256 chain, so a weak gate&apos;s leaks show up in rupees.
           </p>
         </div>

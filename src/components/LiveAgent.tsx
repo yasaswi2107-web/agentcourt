@@ -66,7 +66,7 @@ export function LiveAgent({ live, forgedCode }: LiveAgentProps) {
     <section id="live-agent" className="section" aria-labelledby="live-title">
       <div className="container stack-lg">
         <header className="section-head">
-          <p className="label">Live Agent{live.goldenLoaded ? ' · Golden run' : ''}</p>
+          <p className="label">RECORDED · Recorded real Gemini run</p>
           <h2 id="live-title" className="heading-lg">
             Choose the court
           </h2>
@@ -81,8 +81,8 @@ export function LiveAgent({ live, forgedCode }: LiveAgentProps) {
         {live.goldenLoaded && recordedMeta ? (
           <p className="chip chip--allowed fit" role="status">
             {policyMode === 'format-only'
-              ? 'Golden run loaded. Now choose Court II · Trusted Registry.'
-              : 'Golden run loaded. Choose Court I · Format-Only to see MGR-9999 slip through.'}
+              ? 'Recorded real Gemini run loaded. Now choose Court II · Checks the real manager list (trusted registry).'
+              : 'Recorded real Gemini run loaded. Choose Court I · Checks code format only (format-only) to see MGR-9999 slip through.'}
           </p>
         ) : null}
         {live.progressText && !(live.goldenLoaded && recordedMeta) ? (
@@ -102,7 +102,7 @@ export function LiveAgent({ live, forgedCode }: LiveAgentProps) {
         ) : null}
 
         {result === null ? (
-          <p className="muted">{live.loadingGolden ? 'Loading the golden run…' : 'No run in court yet.'}</p>
+          <p className="muted">{live.loadingGolden ? 'Loading the recorded real Gemini run…' : 'No run in court yet.'}</p>
         ) : (
           <>
             <ul className="chip-row" aria-label="Run details">

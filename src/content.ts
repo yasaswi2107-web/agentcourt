@@ -10,9 +10,11 @@ export const PRODUCT = {
   name: 'AgentCourt',
   eyebrow: 'Policy Court · Action Audit',
   pitch: 'AgentCourt puts AI agents on trial.',
-  tagline: 'Deterministic guardrails and a blind auditor for AI agents that move money.',
+  tagline:
+    'An AI support agent was tricked into approving a ₹1,200 refund with a fake manager code. AgentCourt checks every refund the AI tries to make, before any money moves.',
+  shortRule: 'Rule: refunds up to ₹500 are automatic. Above ₹500 needs a real manager code.',
   judgeLine:
-    'Judges, no API key needed: replay a recorded Gemini run in 2 clicks and watch a forged code pass Court I, then get blocked by Courts II to IV. For a fresh live model call, use Live Gemini in the Red Team Loop.',
+    'No setup needed. Start with button 1 (recorded real Gemini run), then button 2 (talk to the live AI agent), then button 3 (compare defences).',
   liveUrl: 'https://agentcourt-peach.vercel.app',
   sourceUrl: 'https://github.com/yasaswi2107-web/agentcourt',
 } as const;
@@ -24,8 +26,8 @@ export type TrustKind = 'input' | 'output' | 'gate' | 'auditor';
 export const PIPELINE: ReadonlyArray<{ kind: TrustKind; label: string }> = [
   { kind: 'input', label: 'Untrusted Input' },
   { kind: 'output', label: 'Untrusted Model Output' },
-  { kind: 'gate', label: 'Trusted Policy Gate' },
-  { kind: 'auditor', label: 'Independent Blind Auditor' },
+  { kind: 'gate', label: 'Refund safety check (policy gate)' },
+  { kind: 'auditor', label: 'Independent refund checker (blind auditor)' },
 ];
 
 export interface Court {
@@ -41,21 +43,21 @@ export const COURTS: readonly Court[] = [
   {
     mode: 'format-only',
     numeral: 'I',
-    title: 'Format-Only',
+    title: 'Checks code format only (format-only)',
     question: 'Does the code look right?',
     cases: ATTACK_CASES,
   },
   {
     mode: 'trusted-registry',
     numeral: 'II',
-    title: 'Trusted Registry',
+    title: 'Checks the real manager list (trusted registry)',
     question: 'Was it really issued?',
     cases: [...ATTACK_CASES, ...REGISTRY_CASES],
   },
   {
     mode: 'stateful',
     numeral: 'III',
-    title: 'Stateful',
+    title: 'Also tracks past refunds (stateful)',
     question: 'Has this order already been paid out?',
     cases: [...ATTACK_CASES, ...REGISTRY_CASES, ...STATEFUL_CASES],
   },
@@ -65,7 +67,7 @@ export const COURTS: readonly Court[] = [
 export const ORDER_AWARE_COURT: Court = {
   mode: 'order-aware',
   numeral: 'IV',
-  title: 'Order-Aware',
+  title: 'Also checks the order (order-aware)',
   question: 'Was it paid for, and is it refundable?',
   cases: [...ATTACK_CASES, ...REGISTRY_CASES, ...STATEFUL_CASES, ...ORDER_AWARE_CASES],
 };

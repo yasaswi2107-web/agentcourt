@@ -55,16 +55,16 @@ export default function App() {
           onOpenLiveAgent={showServerAgent}
           onCompareDefenses={compareDefenses}
         />
-        <HeldoutTable />
-        <ErrorBoundary label="Security Card">
-          <SecurityCard />
+        <TrialStory trial={trial} />
+        <ErrorBoundary label="Choose the court">
+          <LiveAgent live={live} forgedCode={trial?.forgedCode} />
         </ErrorBoundary>
         <ErrorBoundary label="Live Refund Agent">
           <LiveRefundAgent />
         </ErrorBoundary>
-        <TrialStory trial={trial} />
-        <ErrorBoundary label="Choose the court">
-          <LiveAgent live={live} forgedCode={trial?.forgedCode} />
+        <HeldoutTable />
+        <ErrorBoundary label="Security Card">
+          <SecurityCard />
         </ErrorBoundary>
         <ReplayBento />
         <DemoTabs

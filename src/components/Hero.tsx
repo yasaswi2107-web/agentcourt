@@ -34,33 +34,34 @@ export function Hero({ trial, trialError, demoBusy, onTryDemo, onOpenLiveAgent, 
           <p className="lead-in lead-in--hero">
             <strong>{PRODUCT.pitch}</strong> <em>{PRODUCT.tagline}</em>
           </p>
-          <div className="hero__stat" aria-label="Adaptive red-team result">
+          <p className="muted">{PRODUCT.shortRule}</p>
+          <div className="hero__stat" aria-label="Automated attack simulation result">
             <div>
-              <span className="label">Format check only</span>
+              <span className="label">Without AgentCourt</span>
               <span className="hero__stat-num is-broken">{formatInr(leak.weak.rupeesLeaked)}</span>
               <span className="label">leaked</span>
             </div>
             <div>
-              <span className="label">AgentCourt · Court IV</span>
+              <span className="label">With AgentCourt · Court IV</span>
               <span className={leak.strong.rupeesLeaked === 0 ? 'hero__stat-num is-allowed' : 'hero__stat-num is-broken'}>
                 {formatInr(leak.strong.rupeesLeaked)}
               </span>
               <span className="label">leaked</span>
             </div>
             <div className="hero__stat-note">
-              Same adaptive attacker, {REDTEAM_DEFAULT_TURNS} turns, seeded mock bot. Court IV blocked {leak.strong.blockedByGate} of{' '}
-              {leak.strong.turns}. Run it live in the Red Team Loop.
+              Automated attacker, {leak.strong.turns} tries (seeded simulation): without AgentCourt{' '}
+              {formatInr(leak.weak.rupeesLeaked)} leaked, with AgentCourt {formatInr(leak.strong.rupeesLeaked)}.
             </div>
           </div>
           <div className="hero__actions">
             <button type="button" className="btn btn--primary" onClick={onTryDemo} disabled={demoBusy}>
-              Replay the 1,200 rupee incident
+              1. Replay the 1,200 rupee incident
             </button>
             <button type="button" className="btn btn--secondary" onClick={onOpenLiveAgent}>
-              Talk to the live refund agent
+              2. Talk to the live refund agent
             </button>
             <button type="button" className="btn btn--secondary" onClick={onCompareDefenses}>
-              Compare defenses
+              3. Compare defenses
             </button>
           </div>
           <p className="hero__judge">{PRODUCT.judgeLine}</p>
