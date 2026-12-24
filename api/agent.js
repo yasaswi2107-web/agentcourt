@@ -1840,8 +1840,8 @@ var RETRYABLE_HTTP_STATUSES = /* @__PURE__ */ new Set([
 	503
 ]);
 function defaultFallbackModel(primary) {
-	if (primary === "gemini-3.5-flash-lite") return "gemini-3.5-flash";
-	if (primary === "gemini-3.5-flash") return "gemini-3.5-flash-lite";
+	if (primary === "gemini-3.5-flash-lite") return "gemini-3.1-flash-lite";
+	if (primary === "gemini-3.1-flash-lite") return "gemini-3.5-flash-lite";
 	return null;
 }
 function isRetryableError(err) {
@@ -2159,7 +2159,7 @@ function createStripeTestPaymentProvider(config) {
 * Shared model allow-list and best-effort per-IP rate limiter for Vercel
 * Functions (matches api/gemini.ts limits and defaults).
 */
-var ALLOWED_MODELS = /* @__PURE__ */ new Set(["gemini-3.5-flash-lite", "gemini-3.5-flash"]);
+var ALLOWED_MODELS = /* @__PURE__ */ new Set(["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]);
 var DEFAULT_MODEL = "gemini-3.5-flash-lite";
 var HOSTED_LIMIT = Number(process.env.HOSTED_LIMIT ?? 40);
 var HOSTED_WINDOW_MS = 36e5;

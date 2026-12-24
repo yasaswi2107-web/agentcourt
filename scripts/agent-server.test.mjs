@@ -487,10 +487,10 @@ test('12. Gemini 503 on both models throws ModelUnavailableError with zero pendi
     },
   );
 
-  // 3 attempts on primary (initial + 2 retries) + 1 fallback attempt on gemini-3.5-flash
+  // 3 attempts on primary (initial + 2 retries) + 1 fallback attempt on gemini-3.1-flash-lite
   assert.equal(modelsCalled.length, 4);
   assert.ok(modelsCalled[0].includes('gemini-3.5-flash-lite'));
-  assert.ok(modelsCalled[3].includes('gemini-3.5-flash'));
+  assert.ok(modelsCalled[3].includes('gemini-3.1-flash-lite'));
   assert.deepEqual(slept, [1000, 3000]);
   assert.equal(provider.calls.length, 0);
 

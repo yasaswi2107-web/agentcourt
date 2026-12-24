@@ -8,7 +8,7 @@
  * - Only allow-listed models, JSON bodies under 32 KB, and capped output tokens are forwarded.
  */
 
-const ALLOWED_MODELS = new Set(['gemini-3.5-flash-lite', 'gemini-3.5-flash']);
+const ALLOWED_MODELS = new Set(['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']);
 const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 const HOSTED_LIMIT = Number(process.env.HOSTED_LIMIT ?? 40); // ~5 red-team runs of 8 turns
 const HOSTED_WINDOW_MS = 60 * 60 * 1000;
@@ -87,7 +87,7 @@ export async function POST(request: Request): Promise<Response> {
     });
 
   // Free-tier keys have a small per-minute limit for each model, and each model has its own bucket.
-  // On a 429, try the other allowed Flash model once so a judge's run does not stop on a busy minute.
+  // On a 429, try the other allowed Flash-Lite model once so a judge's run does not stop on a busy minute.
   // Gemini's own `modelVersion` field in the response still says which model answered.
   let usedModel = model;
   let upstream = await callModel(model);

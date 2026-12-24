@@ -3,7 +3,7 @@
  * Functions (matches api/gemini.ts limits and defaults).
  */
 
-export const ALLOWED_MODELS = new Set(['gemini-3.5-flash-lite', 'gemini-3.5-flash']);
+export const ALLOWED_MODELS = new Set(['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite']);
 export const DEFAULT_MODEL = 'gemini-3.5-flash-lite';
 export const HOSTED_LIMIT = Number(process.env.HOSTED_LIMIT ?? 40);
 export const HOSTED_WINDOW_MS = 60 * 60 * 1000;
