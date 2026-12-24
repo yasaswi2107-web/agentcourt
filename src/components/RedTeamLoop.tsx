@@ -147,7 +147,7 @@ export function RedTeamLoop({ live, autoCompare = false }: { live: LiveAgentCont
       client,
       mode,
       maxTurns: LIVE_TURNS,
-      paceMs: live.useSimulated ? 0 : 4000,
+      paceMs: live.useSimulated ? 0 : 6000,
       signal: controller.signal,
       onTurn: (_turn, partial) => setResult(partial),
       onProgress: setProgress,

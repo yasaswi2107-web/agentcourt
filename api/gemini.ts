@@ -78,17 +78,30 @@ export async function POST(request: Request): Promise<Response> {
     maxOutputTokens: Math.min(body.generationConfig?.maxOutputTokens ?? MAX_OUTPUT_TOKENS, MAX_OUTPUT_TOKENS),
   };
 
-  const upstream = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-    {
+  const payload = JSON.stringify(body);
+  const callModel = (name: string) =>
+    fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(name)}:generateContent`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify(body),
-    },
-  );
+      body: payload,
+    });
+
+  // Free-tier keys have a small per-minute limit for each model, and each model has its own bucket.
+  // On a 429, try the other allowed Flash model once so a judge's run does not stop on a busy minute.
+  // Gemini's own `modelVersion` field in the response still says which model answered.
+  let usedModel = model;
+  let upstream = await callModel(model);
+  if (upstream.status === 429) {
+    const fallback = [...ALLOWED_MODELS].find((m) => m !== model);
+    if (fallback) {
+      await upstream.text();
+      usedModel = fallback;
+      upstream = await callModel(fallback);
+    }
+  }
   const text = await upstream.text();
   return new Response(text.split(key).join('[REDACTED]'), {
     status: upstream.status,
-    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-AgentCourt-Model': usedModel },
   });
 }

@@ -41,7 +41,7 @@ export async function runRedTeamLive({
   client,
   mode,
   maxTurns,
-  paceMs = 4000,
+  paceMs = 6000,
   retryBackoffMs = 15000,
   sleep = defaultSleep,
   signal,
