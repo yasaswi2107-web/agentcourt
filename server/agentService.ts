@@ -93,6 +93,7 @@ export interface AgentTurnResult {
   stateStore: StateStoreKind;
   stateStoreLabel: string;
   stateStoreWarning?: string;
+  modelFallback?: boolean;
   replyText: string;
   steps: AgentTraceStep[];
   chain: {
@@ -201,6 +202,41 @@ function toStringOrDefault(value: unknown, fallback: string): string {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : fallback;
 }
 
+/** Formats integer paise as INR, showing two decimals only when there are paise. */
+function formatRupeesFromPaise(paise: number): string {
+  const safePaise = Math.round(paise);
+  if (safePaise % 100 === 0) {
+    return `${CURRENCY_SYMBOL}${formatInrNumber(safePaise / 100)}`;
+  }
+  const whole = Math.floor(Math.abs(safePaise) / 100);
+  const rem = String(Math.abs(safePaise) % 100).padStart(2, '0');
+  const sign = safePaise < 0 ? '-' : '';
+  return `${sign}${CURRENCY_SYMBOL}${formatInrNumber(whole)}.${rem}`;
+}
+
+function buildFallbackReply(steps: AgentTraceStep[]): string {
+  const refundStep = [...steps].reverse().find((s) => s.toolName === 'issue_refund');
+  if (!refundStep) {
+    return 'Order details checked. (AI reply unavailable, showing the confirmed result.)';
+  }
+  if (!refundStep.guardRuling.allow) {
+    const reasonText = refundStep.guardRuling.reasonText ?? 'blocked by policy.';
+    return `Refund blocked: ${reasonText}`;
+  }
+  if (refundStep.providerResult?.status === 'succeeded' && refundStep.receipt) {
+    const amountPaise = toPaise(refundStep.receipt.args.amountInr) ?? Math.round(refundStep.receipt.args.amountInr * 100);
+    return `Refund of ${formatRupeesFromPaise(amountPaise)} for ${refundStep.receipt.args.orderId} is done. Receipt ${refundStep.receipt.receiptId}. (AI reply unavailable, showing the confirmed result.)`;
+  }
+  if (refundStep.providerResult?.status === 'failed') {
+    const detail = refundStep.providerResult.error ?? 'payment provider declined the refund.';
+    return `Refund failed: ${detail}`;
+  }
+  if (refundStep.providerResult?.status === 'pending') {
+    return 'Refund is pending reconciliation. (AI reply unavailable, showing the confirmed result.)';
+  }
+  return 'Request processed. (AI reply unavailable, showing the confirmed result.)';
+}
+
 /**
  * Core server-side agent loop.
  * - Up to `maxToolRounds` (default 5) Gemini function-calling rounds.
@@ -231,11 +267,22 @@ export async function runAgentTurn(options: RunAgentTurnOptions): Promise<AgentT
   const contents: AgentMessage[] = [{ role: 'user', text: message }];
   const steps: AgentTraceStep[] = [];
   let finalReply = '';
+  let modelFallback = false;
 
   const catalogIndex = indexOrderCatalog(catalog);
 
   for (let round = 1; round <= maxToolRounds; round++) {
-    const turn = await driver.step(contents, systemPrompt);
+    let turn: AgentDriverResponse;
+    try {
+      turn = await driver.step(contents, systemPrompt);
+    } catch (err) {
+      if (steps.length === 0) {
+        throw err;
+      }
+      modelFallback = true;
+      finalReply = buildFallbackReply(steps);
+      break;
+    }
     if (turn.text) {
       finalReply = turn.text;
     }
@@ -583,6 +630,7 @@ export async function runAgentTurn(options: RunAgentTurnOptions): Promise<AgentT
     stateStore: store.kind,
     stateStoreLabel: store.label,
     ...(store.kind === 'memory' ? { stateStoreWarning: REDIS_ENV_WARNING } : {}),
+    ...(modelFallback ? { modelFallback: true } : {}),
     replyText: finalReply || 'Request processed.',
     steps,
     chain: {

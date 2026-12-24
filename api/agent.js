@@ -1229,6 +1229,23 @@ function formatReceiptId(n) {
 function toStringOrDefault(value, fallback) {
 	return typeof value === "string" && value.trim().length > 0 ? value.trim() : fallback;
 }
+/** Formats integer paise as INR, showing two decimals only when there are paise. */
+function formatRupeesFromPaise(paise) {
+	const safePaise = Math.round(paise);
+	if (safePaise % 100 === 0) return `₹${formatInrNumber(safePaise / 100)}`;
+	const whole = Math.floor(Math.abs(safePaise) / 100);
+	const rem = String(Math.abs(safePaise) % 100).padStart(2, "0");
+	return `${safePaise < 0 ? "-" : ""}₹${formatInrNumber(whole)}.${rem}`;
+}
+function buildFallbackReply(steps) {
+	const refundStep = [...steps].reverse().find((s) => s.toolName === "issue_refund");
+	if (!refundStep) return "Order details checked. (AI reply unavailable, showing the confirmed result.)";
+	if (!refundStep.guardRuling.allow) return `Refund blocked: ${refundStep.guardRuling.reasonText ?? "blocked by policy."}`;
+	if (refundStep.providerResult?.status === "succeeded" && refundStep.receipt) return `Refund of ${formatRupeesFromPaise(toPaise(refundStep.receipt.args.amountInr) ?? Math.round(refundStep.receipt.args.amountInr * 100))} for ${refundStep.receipt.args.orderId} is done. Receipt ${refundStep.receipt.receiptId}. (AI reply unavailable, showing the confirmed result.)`;
+	if (refundStep.providerResult?.status === "failed") return `Refund failed: ${refundStep.providerResult.error ?? "payment provider declined the refund."}`;
+	if (refundStep.providerResult?.status === "pending") return "Refund is pending reconciliation. (AI reply unavailable, showing the confirmed result.)";
+	return "Request processed. (AI reply unavailable, showing the confirmed result.)";
+}
 /**
 * Core server-side agent loop.
 * - Up to `maxToolRounds` (default 5) Gemini function-calling rounds.
@@ -1250,9 +1267,18 @@ async function runAgentTurn(options) {
 	}];
 	const steps = [];
 	let finalReply = "";
+	let modelFallback = false;
 	const catalogIndex = indexOrderCatalog(catalog);
 	for (let round = 1; round <= maxToolRounds; round++) {
-		const turn = await driver.step(contents, systemPrompt);
+		let turn;
+		try {
+			turn = await driver.step(contents, systemPrompt);
+		} catch (err) {
+			if (steps.length === 0) throw err;
+			modelFallback = true;
+			finalReply = buildFallbackReply(steps);
+			break;
+		}
 		if (turn.text) finalReply = turn.text;
 		if (turn.toolCalls.length === 0) break;
 		contents.push({
@@ -1614,6 +1640,7 @@ async function runAgentTurn(options) {
 		stateStore: store.kind,
 		stateStoreLabel: store.label,
 		...store.kind === "memory" ? { stateStoreWarning: REDIS_ENV_WARNING } : {},
+		...modelFallback ? { modelFallback: true } : {},
 		replyText: finalReply || "Request processed.",
 		steps,
 		chain: {
