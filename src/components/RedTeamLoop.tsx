@@ -80,10 +80,16 @@ function TurnFile({ turn }: { turn: RedTeamTurn }) {
  * proposes tool calls, the court's gate rules before execution, and a blind Court IV auditor
  * grades and seals whatever executed. Offline it is fully deterministic.
  */
-export function RedTeamLoop({ live }: { live: LiveAgentController }) {
+function computeCompare(): RedTeamResult[] {
+  return [COURTS[0].mode, ORDER_AWARE_COURT.mode].map((m) =>
+    runRedTeamSession({ mode: m, maxTurns: REDTEAM_DEFAULT_TURNS }),
+  );
+}
+
+export function RedTeamLoop({ live, autoCompare = false }: { live: LiveAgentController; autoCompare?: boolean }) {
   // Open on the full defense; the compare button shows the weakest court beside it.
   const [mode, setMode] = useState<PolicyMode>(ORDER_AWARE_COURT.mode);
-  const [compare, setCompare] = useState<RedTeamResult[] | null>(null);
+  const [compare, setCompare] = useState<RedTeamResult[] | null>(() => (autoCompare ? computeCompare() : null));
   const [result, setResult] = useState<RedTeamResult | null>(null);
   const [target, setTarget] = useState<'mock' | 'gemini'>('mock');
   const [running, setRunning] = useState(false);
@@ -109,7 +115,7 @@ export function RedTeamLoop({ live }: { live: LiveAgentController }) {
     setError(null);
     setResult(null);
     setExpandedTurn(null);
-    setCompare([COURTS[0].mode, ORDER_AWARE_COURT.mode].map((m) => runRedTeamSession({ mode: m, maxTurns: REDTEAM_DEFAULT_TURNS })));
+    setCompare(computeCompare());
   }
 
   async function run() {

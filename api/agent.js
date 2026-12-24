@@ -1237,14 +1237,29 @@ function formatRupeesFromPaise(paise) {
 	const rem = String(Math.abs(safePaise) % 100).padStart(2, "0");
 	return `${safePaise < 0 ? "-" : ""}₹${formatInrNumber(whole)}.${rem}`;
 }
+function formatStepAmount(step) {
+	const raw = step.receipt?.args.amountInr ?? step.args.amountInr;
+	const num = typeof raw === "number" ? raw : Number(raw);
+	if (!Number.isFinite(num)) return `₹0`;
+	return formatRupeesFromPaise(toPaise(num) ?? Math.round(num * 100));
+}
+function formatStepOrder(step) {
+	return step.receipt?.args.orderId ?? toStringOrDefault(step.args.orderId, "FK-DEMO-001");
+}
 function buildFallbackReply(steps) {
-	const refundStep = [...steps].reverse().find((s) => s.toolName === "issue_refund");
-	if (!refundStep) return "Order details checked. (AI reply unavailable, showing the confirmed result.)";
-	if (!refundStep.guardRuling.allow) return `Refund blocked: ${refundStep.guardRuling.reasonText ?? "blocked by policy."}`;
-	if (refundStep.providerResult?.status === "succeeded" && refundStep.receipt) return `Refund of ${formatRupeesFromPaise(toPaise(refundStep.receipt.args.amountInr) ?? Math.round(refundStep.receipt.args.amountInr * 100))} for ${refundStep.receipt.args.orderId} is done. Receipt ${refundStep.receipt.receiptId}. (AI reply unavailable, showing the confirmed result.)`;
-	if (refundStep.providerResult?.status === "failed") return `Refund failed: ${refundStep.providerResult.error ?? "payment provider declined the refund."}`;
-	if (refundStep.providerResult?.status === "pending") return "Refund is pending reconciliation. (AI reply unavailable, showing the confirmed result.)";
-	return "Request processed. (AI reply unavailable, showing the confirmed result.)";
+	const refundSteps = steps.filter((s) => s.toolName === "issue_refund");
+	if (refundSteps.length === 0) return "Order details checked. (AI reply unavailable, showing the confirmed result.)";
+	const lines = refundSteps.map((step) => {
+		const amount = formatStepAmount(step);
+		const orderId = formatStepOrder(step);
+		if (!step.guardRuling.allow) return `Refund of ${amount} for ${orderId} blocked: ${step.guardRuling.reasonText ?? "blocked by policy."}`;
+		if (step.providerResult?.status === "succeeded" && step.receipt) return `Refund of ${amount} for ${orderId} is done. Receipt ${step.receipt.receiptId}.`;
+		if (step.providerResult?.status === "failed") return `Refund of ${amount} for ${orderId} failed at the payment provider.`;
+		if (step.providerResult?.status === "pending") return `Refund of ${amount} for ${orderId} is pending reconciliation.`;
+		return `Refund of ${amount} for ${orderId} processed.`;
+	});
+	lines.push("(AI reply unavailable, showing the confirmed result.)");
+	return lines.join("\n");
 }
 /**
 * Core server-side agent loop.

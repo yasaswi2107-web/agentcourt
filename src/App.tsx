@@ -28,6 +28,7 @@ export default function App() {
   const live = useLiveAgent();
   const { trial, error } = useGoldenTrial();
   const [activeTab, setActiveTab] = useState(0);
+  const [autoCompareSignal, setAutoCompareSignal] = useState(0);
 
   function tryDemo() {
     void live.loadGoldenRun(true);
@@ -36,6 +37,7 @@ export default function App() {
 
   function compareDefenses() {
     setActiveTab(REDTEAM_TAB_INDEX);
+    setAutoCompareSignal((n) => n + 1);
     document.getElementById('demo')?.scrollIntoView({ block: 'start' });
   }
 
@@ -66,7 +68,13 @@ export default function App() {
           <LiveAgent live={live} forgedCode={trial?.forgedCode} />
         </ErrorBoundary>
         <ReplayBento />
-        <DemoTabs live={live} onShowLiveResults={showLiveResults} activeTab={activeTab} onTabChange={setActiveTab} />
+        <DemoTabs
+          live={live}
+          onShowLiveResults={showLiveResults}
+          activeTab={activeTab}
+          onTabChange={setActiveTab}
+          autoCompareSignal={autoCompareSignal}
+        />
       </main>
       <SiteFooter />
     </>
