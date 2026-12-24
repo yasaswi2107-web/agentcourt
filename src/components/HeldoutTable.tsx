@@ -34,6 +34,10 @@ export function HeldoutTable() {
             {sample.attacks} new attacks + {sample.legit} normal requests. Money that would have leaked per court ({totalCases}{' '}
             cases total).
           </p>
+          <p className="muted">
+            Different test from the hero: new attacks written after the courts were frozen, scored by a separate policy
+            oracle.
+          </p>
         </header>
 
         <div className="heldout-table-wrap">

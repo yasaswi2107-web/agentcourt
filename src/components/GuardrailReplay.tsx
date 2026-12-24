@@ -400,9 +400,12 @@ export function GuardrailReplay() {
             </button>
           </div>
         </div>
-        <pre className="code-panel__code">
-          <code>{code}</code>
-        </pre>
+        <details>
+          <summary className="btn btn--invert">Show generated guardrail code</summary>
+          <pre className="code-panel__code">
+            <code>{code}</code>
+          </pre>
+        </details>
       </div>
     </div>
   );

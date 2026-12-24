@@ -47,6 +47,10 @@ export function Hero({ trial, trialError, demoBusy, onTryDemo, onOpenLiveAgent, 
             </button>
           </div>
           <p className="hero__judge">{PRODUCT.judgeLine}</p>
+          <p className="muted">
+            Four agents, one turn at a time: an attacker, a Gemini support bot, a deterministic policy gate, and a
+            blind auditor that seals every receipt.
+          </p>
           <div className="hero__stat" aria-label="Automated attack simulation result">
             <div>
               <span className="label">Basic format check (Court I)</span>
@@ -61,8 +65,7 @@ export function Hero({ trial, trialError, demoBusy, onTryDemo, onOpenLiveAgent, 
               <span className="label">leaked</span>
             </div>
             <div className="hero__stat-note">
-              Automated attacker, {leak.strong.turns} tries (seeded simulation): basic format check{' '}
-              {formatInr(leak.weak.rupeesLeaked)} leaked, full AgentCourt {formatInr(leak.strong.rupeesLeaked)}.
+              Same automated attacker, {leak.strong.turns} tries against each court (seeded simulation).
             </div>
           </div>
         </div>

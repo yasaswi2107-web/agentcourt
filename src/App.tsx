@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { BeyondRefunds } from './components/BeyondRefunds';
 import { DemoTabs } from './components/DemoTabs';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HeldoutTable } from './components/HeldoutTable';
@@ -63,10 +64,9 @@ export default function App() {
           <LiveRefundAgent />
         </ErrorBoundary>
         <HeldoutTable />
-        <ErrorBoundary label="Security Card">
-          <SecurityCard />
+        <ErrorBoundary label="Any tool">
+          <BeyondRefunds />
         </ErrorBoundary>
-        <ReplayBento />
         <DemoTabs
           live={live}
           onShowLiveResults={showLiveResults}
@@ -74,6 +74,21 @@ export default function App() {
           onTabChange={setActiveTab}
           autoCompareSignal={autoCompareSignal}
         />
+        <section id="evidence" className="section">
+          <div className="container">
+            <details>
+              <summary className="btn btn--secondary">
+                More evidence: Security Card and Before &amp; After replay (per-court test suites)
+              </summary>
+              <div className="stack-lg">
+                <ErrorBoundary label="Security Card">
+                  <SecurityCard />
+                </ErrorBoundary>
+                <ReplayBento />
+              </div>
+            </details>
+          </div>
+        </section>
       </main>
       <SiteFooter />
     </>
