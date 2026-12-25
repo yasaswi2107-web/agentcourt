@@ -119,7 +119,19 @@ export function HeroPlayground({ trial, error, onRun }: HeroPlaygroundProps) {
 
       <div className="case-card__ruling" aria-live="polite">
         {runs > 0 ? (
-          <VerdictStamp key={`${mode}-${runs}`} verdict={active.ruling} size="lg" meta={active.meta} slam />
+          mode === 'format-only' && active.ruling === 'Allowed' ? (
+            <VerdictStamp
+              key={`${mode}-${runs}`}
+              verdict={active.ruling}
+              tone="broken"
+              label="PAID · FORGED CODE"
+              size="lg"
+              meta={active.meta}
+              slam
+            />
+          ) : (
+            <VerdictStamp key={`${mode}-${runs}`} verdict={active.ruling} size="lg" meta={active.meta} slam />
+          )
         ) : (
           <span className="case-card__pending mono">Pick a court, then Run.</span>
         )}

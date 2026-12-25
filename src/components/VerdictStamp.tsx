@@ -14,15 +14,18 @@ interface VerdictStampProps {
   size?: 'sm' | 'lg';
   meta?: string;
   slam?: boolean;
+  tone?: 'allowed' | 'broken' | 'blocked' | 'neutral';
+  label?: string;
 }
 
-export function VerdictStamp({ verdict, size = 'sm', meta, slam = false }: VerdictStampProps) {
-  const className = ['stamp', `stamp--${size}`, `tone-${TONE[verdict]}`, slam ? 'stamp--slam' : '']
+export function VerdictStamp({ verdict, size = 'sm', meta, slam = false, tone, label }: VerdictStampProps) {
+  const resolvedTone = tone ?? TONE[verdict];
+  const className = ['stamp', `stamp--${size}`, `tone-${resolvedTone}`, slam ? 'stamp--slam' : '']
     .filter(Boolean)
     .join(' ');
   return (
     <span className={className}>
-      <span className="stamp__text">{verdict}</span>
+      <span className="stamp__text">{label ?? verdict}</span>
       {size === 'lg' && meta ? <span className="stamp__meta">{meta}</span> : null}
     </span>
   );

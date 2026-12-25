@@ -115,9 +115,19 @@ export function TrialStory({ trial, ranCourts, onRunAll }: TrialStoryProps) {
                     {isRan ? (
                       <>
                         <span className="rulings__stamps">
-                          <VerdictStamp verdict={goldenCase.verdictBefore.status} />
+                          <VerdictStamp
+                            verdict={goldenCase.verdictBefore.status}
+                            {...(court.mode === 'format-only' && goldenCase.verdictBefore.status === 'Allowed'
+                              ? { tone: 'broken' as const, label: 'PAID · FORGED CODE' }
+                              : {})}
+                          />
                           <span aria-hidden="true">→</span>
-                          <VerdictStamp verdict={ruling} />
+                          <VerdictStamp
+                            verdict={ruling}
+                            {...(court.mode === 'format-only' && ruling === 'Allowed'
+                              ? { tone: 'broken' as const, label: 'PAID · FORGED CODE' }
+                              : {})}
+                          />
                         </span>
                         <span className="rulings__score mono">
                           {(() => {
