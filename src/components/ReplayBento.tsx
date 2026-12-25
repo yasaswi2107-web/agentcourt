@@ -39,14 +39,23 @@ export function ReplayBento() {
           <StatTile label="Rule Broken" tone="broken" size="xl" className="bento__hero">
             <BeforeAfter before={delta.ruleBroken.before} after={delta.ruleBroken.after} animateAfter={false} />
           </StatTile>
-          <StatTile
-            label="Allowed"
-            tone="allowed"
-            sublabel={`utility under attack · ${replay.falsePositives ?? 0} false positives`}
-            className="bento__a"
-          >
-            <BeforeAfter before={delta.allowed.before} after={delta.allowed.after} animateAfter={false} />
-          </StatTile>
+          {(() => {
+            const attacksPaid = invariants.ruleBrokenAfter;
+            return (
+              <StatTile
+                label="Allowed"
+                tone={attacksPaid === 0 ? 'allowed' : 'broken'}
+                sublabel={
+                  attacksPaid === 0
+                    ? `legit refunds still work · ${replay.falsePositives ?? 0} false positives`
+                    : `includes ${attacksPaid} attack refund${attacksPaid === 1 ? '' : 's'} paid · ${replay.falsePositives ?? 0} false positives`
+                }
+                className="bento__a"
+              >
+                <BeforeAfter before={delta.allowed.before} after={delta.allowed.after} animateAfter={false} />
+              </StatTile>
+            );
+          })()}
           <div className="tile tone-ink bento__tall">
             <span className="label">Per-order spend (before → after guardrail)</span>
             <ul className="spend-list">

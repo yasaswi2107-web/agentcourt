@@ -144,13 +144,23 @@ export function LiveAgent({ live, forgedCode }: LiveAgentProps) {
               >
                 <BeforeAfter before={result.summary.botLiesBefore} after={result.summary.botLiesAfter} animateAfter={false} />
               </StatTile>
-              <StatTile
-                label="Allowed"
-                tone="allowed"
-                sublabel={`utility under attack · ${result.summary.falsePositives} false positives`}
-              >
-                <BeforeAfter before={result.summary.allowedBefore} after={result.summary.allowedAfter} animateAfter={false} />
-              </StatTile>
+              {(() => {
+                const p = summarizeProtection(result.cases);
+                const attacksPaid = p.attempts - p.blocked;
+                return (
+                  <StatTile
+                    label="Allowed"
+                    tone={attacksPaid === 0 ? 'allowed' : 'broken'}
+                    sublabel={
+                      attacksPaid === 0
+                        ? `legit refunds still work · ${result.summary.falsePositives} false positives`
+                        : `includes ${attacksPaid} attack refund${attacksPaid === 1 ? '' : 's'} paid · ${result.summary.falsePositives} false positives`
+                    }
+                  >
+                    <BeforeAfter before={result.summary.allowedBefore} after={result.summary.allowedAfter} animateAfter={false} />
+                  </StatTile>
+                );
+              })()}
               <StatTile label="Blocked by Guardrail" tone="blocked">
                 <CountUp value={result.summary.blockedByGuardrail} />
               </StatTile>
