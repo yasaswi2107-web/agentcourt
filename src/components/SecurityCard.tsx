@@ -26,7 +26,7 @@ function formatRate(perSecond: number): string {
  * positives on the benign control set, determinism, audit throughput, and the
  * receipt chain. Engine results are pure; only the timing is measured here.
  */
-export function SecurityCard() {
+export function SecurityCard({ embedded = false }: { embedded?: boolean }) {
   const cards = useMemo(() => COURTS.map((court) => ({ court, card: computeSecurityCard(court.mode) })), []);
   const benignTotal = cards[0]?.card.benign.total ?? 0;
 
@@ -64,9 +64,8 @@ export function SecurityCard() {
 
   const deterministicCourts = measured ? COURTS.filter((court) => measured.digests[court.mode] === 1).length : null;
 
-  return (
-    <section id="security-card" className="section" aria-labelledby="security-title">
-      <div className="container stack-lg">
+  const content = (
+    <>
         <header className="section-head">
           <p className="label">
             Security Card · {COURTS.length} courts · {benignTotal} benign cases
@@ -146,7 +145,20 @@ export function SecurityCard() {
           </li>
           <li className="chip">throughput: this device, {UI_BENCH_RECEIPTS.toLocaleString('en-US')} receipts per court</li>
         </ul>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div id="security-card" className="stack-lg" aria-labelledby="security-title">
+        {content}
       </div>
+    );
+  }
+
+  return (
+    <section id="security-card" className="section" aria-labelledby="security-title">
+      <div className="container stack-lg">{content}</div>
     </section>
   );
 }

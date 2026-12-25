@@ -114,9 +114,9 @@ export default function App() {
               </summary>
               <div className="stack-lg">
                 <ErrorBoundary label="Security Card">
-                  <SecurityCard />
+                  <SecurityCard embedded />
                 </ErrorBoundary>
-                <ReplayBento />
+                <ReplayBento embedded />
               </div>
             </details>
           </div>

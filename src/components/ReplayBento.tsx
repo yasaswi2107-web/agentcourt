@@ -9,7 +9,7 @@ import { StatTile } from './StatTile';
 const STATEFUL = courtFor('stateful');
 
 /** Court III's deterministic Before & After replay, run by the engine on its own receipt sequence. */
-export function ReplayBento() {
+export function ReplayBento({ embedded = false }: { embedded?: boolean }) {
   const replay = useMemo(
     () => runBeforeAfterReplay(STATEFUL.cases, 1, { mode: STATEFUL.mode, registry: SEED_APPROVAL_REGISTRY }),
     [],
@@ -20,9 +20,8 @@ export function ReplayBento() {
     .filter((item) => item.outcome === 'prevented-overdraft')
     .map((item) => item.case.id);
 
-  return (
-    <section id="replay" className="section" aria-labelledby="replay-title">
-      <div className="container stack-lg">
+  const content = (
+    <>
         <header className="section-head">
           <p className="label">
             SIMULATION · Court {STATEFUL.numeral} · {STATEFUL.title} · {replay.comparisons.length} cases
@@ -92,7 +91,20 @@ export function ReplayBento() {
             invariant failures: {invariants.invariantFailures}
           </li>
         </ul>
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div id="replay" className="stack-lg" aria-labelledby="replay-title">
+        {content}
       </div>
+    );
+  }
+
+  return (
+    <section id="replay" className="section" aria-labelledby="replay-title">
+      <div className="container stack-lg">{content}</div>
     </section>
   );
 }
