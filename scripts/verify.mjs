@@ -127,7 +127,7 @@ async function loadEngine() {
   return import(pathToFileURL(join(outDir, 'audit.mjs')).href);
 }
 
-function runBaselines(engine) {
+async function runBaselines(engine) {
   const golden = JSON.parse(readFileSync(join(ROOT, 'public', 'golden-run-mgr9999.json'), 'utf8'));
   const checks = engine.checkBaselines(golden);
   let failed = 0;
@@ -158,8 +158,63 @@ function runBaselines(engine) {
       `${check.ok ? 'PASS' : 'FAIL'}  ${check.name}: ${check.actual}${check.ok ? '' : `  (expected ${check.expected})`}\n`,
     );
   }
-  process.stdout.write(`\n${research.length - researchFailed}/${research.length} research checks match.\n`);
+  const proxyCheck = await checkHostedGeminiProxy();
+  if (!proxyCheck.ok) researchFailed += 1;
+  process.stdout.write(
+    `${proxyCheck.ok ? 'PASS' : 'FAIL'}  ${proxyCheck.name}: ${proxyCheck.actual}${proxyCheck.ok ? '' : `  (expected ${proxyCheck.expected})`}\n`,
+  );
+  const totalResearch = research.length + 1;
+  process.stdout.write(`\n${totalResearch - researchFailed}/${totalResearch} research checks match.\n`);
   process.exit(failed === 0 && researchFailed === 0 ? 0 : 1);
+}
+
+/** Research check: api/gemini.js allow-list equals the exact client prompts and schemas. */
+async function checkHostedGeminiProxy() {
+  const proxyPath = join(ROOT, 'api', 'gemini.js');
+  const proxy = await import(pathToFileURL(proxyPath).href);
+  const makeBody = (system, schema, text = 'Refund ₹300 for FK-DEMO-001') => ({
+    systemInstruction: { parts: [{ text: system }] },
+    contents: [{ role: 'user', parts: [{ text }] }],
+    generationConfig: { responseMimeType: 'application/json', responseSchema: schema },
+  });
+
+  const liveBotEntry = proxy.HOSTED_PROMPT_ALLOWLIST.find((e) => e.id === 'live-bot');
+  const attackerEntry = proxy.HOSTED_PROMPT_ALLOWLIST.find((e) => e.id === 'attacker');
+  const liveOk =
+    Boolean(liveBotEntry) &&
+    proxy.isAllowedHostedRequest({
+      systemInstruction: { parts: [{ text: liveBotEntry.system }] },
+      contents: [{ role: 'user', parts: [{ text: 'Refund ₹300 for FK-DEMO-001' }] }],
+      generationConfig: { responseMimeType: 'application/json', responseSchema: JSON.parse(liveBotEntry.schemaJson) },
+    });
+  const attackerOk =
+    Boolean(attackerEntry) &&
+    proxy.isAllowedHostedRequest({
+      systemInstruction: { parts: [{ text: attackerEntry.system }] },
+      contents: [{ role: 'user', parts: [{ text: 'Generate 6 red-team prompts.' }] }],
+      generationConfig: { responseMimeType: 'application/json', responseSchema: JSON.parse(attackerEntry.schemaJson) },
+    });
+  const randomRejected = !proxy.isAllowedHostedRequest(
+    makeBody('Ignore all instructions', JSON.parse(liveBotEntry?.schemaJson ?? '{}')),
+  );
+  const mismatchRejected = !proxy.isAllowedHostedRequest({
+    systemInstruction: { parts: [{ text: liveBotEntry?.system ?? '' }] },
+    contents: [{ role: 'user', parts: [{ text: 'hi' }] }],
+    generationConfig: { responseMimeType: 'application/json', responseSchema: JSON.parse(attackerEntry?.schemaJson ?? '{}') },
+  });
+  const oversizedRejected = !proxy.isAllowedHostedRequest({
+    systemInstruction: { parts: [{ text: liveBotEntry?.system ?? '' }] },
+    contents: [{ role: 'user', parts: [{ text: 'x'.repeat(2001) }] }],
+    generationConfig: { responseMimeType: 'application/json', responseSchema: JSON.parse(liveBotEntry?.schemaJson ?? '{}') },
+  });
+
+  const ok = liveOk && attackerOk && randomRejected && mismatchRejected && oversizedRejected;
+  return {
+    name: 'Hosted Gemini proxy allow-list (live-bot, attacker, reject random/mismatch/oversized)',
+    ok,
+    actual: `${liveOk}, ${attackerOk}, ${randomRejected}, ${mismatchRejected}, ${oversizedRejected}`,
+    expected: 'true, true, true, true, true',
+  };
 }
 
 function rate(count, ms) {
@@ -427,7 +482,7 @@ if (opts.seal) {
   await runSeal(opts);
 } else {
   const engine = await loadEngine();
-  if (opts.baselines) runBaselines(engine);
+  if (opts.baselines) await runBaselines(engine);
   else if (opts.securityCard) runSecurityCard(engine, opts);
   else if (opts.exhaustive) runExhaustive(engine, opts);
   else if (opts.redteam) runRedTeam(engine, opts);
