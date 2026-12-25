@@ -63,7 +63,7 @@ export function HeroPlayground({ trial, error, onRun }: HeroPlaygroundProps) {
         </p>
       </blockquote>
 
-      <p className="label">Start here: Run Court I, then switch to Court II and Run.</p>
+      <p className="label">Start here: Run Court I, then switch to Court IV and Run.</p>
       <fieldset className="case-card__courts">
         <legend className="label">Pick a court</legend>
         <div className="seg">
