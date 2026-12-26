@@ -1303,6 +1303,7 @@ async function runAgentTurn(options) {
 	const blockedOrdersInTurn = /* @__PURE__ */ new Set();
 	let finalReply = "";
 	let modelFallback = false;
+	let respondedModel = driver.model;
 	const catalogIndex = indexOrderCatalog(catalog);
 	for (let round = 1; round <= maxToolRounds; round++) {
 		let turn;
@@ -1314,6 +1315,8 @@ async function runAgentTurn(options) {
 			finalReply = buildFallbackReply(steps);
 			break;
 		}
+		if (turn.model) respondedModel = turn.model;
+		if (turn.modelFallback) modelFallback = true;
 		if (turn.text) finalReply = turn.text;
 		if (turn.toolCalls.length === 0) break;
 		contents.push({
@@ -1731,7 +1734,7 @@ async function runAgentTurn(options) {
 		sessionId,
 		court,
 		agentMode: driver.mode,
-		model: driver.model,
+		model: respondedModel,
 		paymentProvider: provider.kind,
 		paymentProviderLabel: provider.label,
 		stateStore: store.kind,
@@ -1911,13 +1914,20 @@ function createGeminiFunctionCallingDriver(config) {
 		model: config.model,
 		async step(contents, systemPrompt) {
 			for (let attempt = 0; attempt <= backoffs.length; attempt++) try {
-				return await callOnce(config.model, contents, systemPrompt);
+				return {
+					...await callOnce(config.model, contents, systemPrompt),
+					model: config.model
+				};
 			} catch (err) {
 				if (!isRetryableError(err)) throw new ModelUnavailableError();
 				if (attempt < backoffs.length) await sleep(backoffs[attempt]);
 			}
 			if (fallbackModel && fallbackModel !== config.model) try {
-				return await callOnce(fallbackModel, contents, systemPrompt);
+				return {
+					...await callOnce(fallbackModel, contents, systemPrompt),
+					model: fallbackModel,
+					modelFallback: true
+				};
 			} catch {}
 			throw new ModelUnavailableError();
 		}

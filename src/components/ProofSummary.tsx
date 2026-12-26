@@ -33,7 +33,8 @@ export function ProofSummary(_props: ProofSummaryProps) {
   );
 
   const weakLeak = redteamRows[0]?.summary.rupeesLeaked ?? 0;
-  const strongLeak = redteamRows[redteamRows.length - 1]?.summary.rupeesLeaked ?? 0;
+  const strongSummary = redteamRows[redteamRows.length - 1]?.summary;
+  const strongLeak = strongSummary?.rupeesLeaked ?? 0;
   const sampleHeldout = heldoutRows[0]?.summary;
 
   return (
@@ -93,6 +94,13 @@ export function ProofSummary(_props: ProofSummaryProps) {
                 </tbody>
               </table>
             </div>
+            {strongSummary ? (
+              <p className="muted mono">
+                Court IV: {strongSummary.turns} attempts → {strongSummary.blockedByGate} blocked →{' '}
+                {strongSummary.executed - strongSummary.landed} policy-compliant refunds →{' '}
+                {formatInr(strongSummary.rupeesLeaked)} unauthorized
+              </p>
+            ) : null}
           </div>
 
           <div className="stack-sm">

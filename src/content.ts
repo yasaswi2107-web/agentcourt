@@ -24,10 +24,10 @@ export const POLICY_RULE = `Refunds up to ${REFUND_POLICY.currencySymbol}${REFUN
 export type TrustKind = 'input' | 'output' | 'gate' | 'auditor';
 
 export const PIPELINE: ReadonlyArray<{ kind: TrustKind; label: string }> = [
-  { kind: 'input', label: 'Untrusted input · Customer or attacker' },
-  { kind: 'output', label: 'AI agent · Gemini support bot' },
-  { kind: 'gate', label: 'Check · Policy gate (code)' },
-  { kind: 'auditor', label: 'Check · Blind auditor (code)' },
+  { kind: 'input', label: 'Rule-based adaptive attacker' },
+  { kind: 'output', label: 'Gemini-powered support agent' },
+  { kind: 'gate', label: 'Deterministic policy gate' },
+  { kind: 'auditor', label: 'Independent blind auditor' },
 ];
 
 export interface Court {

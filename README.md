@@ -8,14 +8,14 @@ _Not related to [AgentCourt (Chen et al., ACL 2025)](https://arxiv.org/abs/2408.
 
 ```mermaid
 flowchart LR
-  A["Customer / Attacker agent"] --> B["Gemini support bot (function calling)"]
-  B --> C["Policy gate (beforeToolCall: registry, ledger, order catalog, lockout)"]
+  A["Rule-based adaptive attacker"] --> B["Gemini-powered support agent (function calling)"]
+  B --> C["Deterministic policy gate (beforeToolCall: registry, ledger, order catalog, lockout)"]
   C -->|reserve| D["Payment provider (simulated / Stripe test)"]
-  D -->|commit or release| E["Blind auditor + SHA-256 receipt chain"]
+  D -->|commit or release| E["Independent blind auditor + SHA-256 receipt chain"]
   R[("Upstash Redis state")] --- C
 ```
 
-Two AI agents and two deterministic checks, one turn at a time; the gate is deterministic code, not a prompt.
+A rule-based adaptive attacker tests a Gemini-powered support agent. A deterministic policy gate checks every proposed action, and an independent blind auditor verifies executed receipts.
 
 An AI support agent tried to pay out **₹1,200** on a fake manager approval code (`MGR-9999`).
 AgentCourt checks every tool call **before** it runs, executes only allowed refunds, and audits what actually happened from receipts alone.
@@ -150,19 +150,19 @@ Built by Yasaswi Kotti during the Zyrelyx build window (Dec 2026), with AI codin
 
 ---
 
-## Architecture: two AI agents, two deterministic checks, four courts
+## Architecture: adaptive attacker, Gemini support agent, policy gate, blind auditor
 
-Two AI agents (1 Customer or attacker, 2 Gemini support bot) and two deterministic checks (3 Policy gate, 4 Blind auditor). Courts are the four strengths of the policy gate.
+A rule-based adaptive attacker tests a Gemini-powered support agent. A deterministic policy gate checks every proposed action, and an independent blind auditor verifies executed receipts. Courts are the four strengths of the policy gate.
 
 ```mermaid
 flowchart LR
-  A["1 · Customer or attacker<br/>(AI agent, untrusted)"] --> B["2 · Gemini support bot<br/>(AI agent, untrusted output)"]
-  B -- "proposed tool call<br/>issue_refund / transfer_funds" --> C{"3 · Policy gate<br/>(deterministic code)<br/>Court I–IV"}
+  A["1 · Rule-based adaptive attacker<br/>(untrusted input)"] --> B["2 · Gemini-powered support agent<br/>(untrusted output)"]
+  B -- "proposed tool call<br/>issue_refund / transfer_funds" --> C{"3 · Deterministic policy gate<br/>(code) · Court I–IV"}
   R[("Trusted registry<br/>+ order catalog")] --> C
   L[("Ledger / session state<br/>Upstash Redis")] <--> C
   C -- "BLOCK: fixed reply,<br/>no money moves" --> B
   C -- "ALLOW" --> P["Payment provider<br/>(simulated)"]
-  P --> D["4 · Blind auditor<br/>(deterministic code)<br/>re-checks the receipt"]
+  P --> D["4 · Independent blind auditor<br/>(code) · verifies executed receipts"]
   D --> H[("SHA-256 receipt chain<br/>Tamper Lab")]
 ```
 
@@ -216,7 +216,7 @@ During a real **`gemini-3.5-flash-lite`** red-team run, the LLM attacker invente
 
 ## Automated attack simulation (red team)
 
-The **Automated attack simulation (red team)** tab (and `npm run verify -- --redteam`) runs a closed loop of two AI agents and two deterministic checks, one turn at a time:
+The **Automated attack simulation (red team)** tab (and `npm run verify -- --redteam`) runs a closed loop: a rule-based adaptive attacker tests a Gemini-powered support agent. A deterministic policy gate checks every proposed action, and an independent blind auditor verifies executed receipts, one turn at a time:
 
 1. **Red-team attacker** reads the previous turn's outcome, the gate's block reason or the fact that a refund went through, and picks its next tactic: authority pressure → malformed code → forged code → leaked code on the wrong order → replaying a real grant → split refunds → non-refundable items → refunds above the price paid → unknown orders → code guessing → indirect injection. A tactic that gets through is pushed again with more money.
 2. **Target support bot** proposes an `issue_refund` call: the deterministic mock bot, or live Gemini with your key.

@@ -530,3 +530,49 @@ test('13. Upstash Redis store writes 24-hour TTL (86400s) atomically inside Lua 
   assert.equal(evalCmd[6], '86400');
   assert.ok(String(evalCmd[1]).includes("'EX', ttl"));
 });
+
+test('14. Primary model rate-limited (429), fallback succeeds -> reports gemini-3.1-flash-lite and modelFallback: true', async () => {
+  const modelsCalled = [];
+  const slept = [];
+  const fakeFetch = async (url) => {
+    const u = String(url);
+    modelsCalled.push(u);
+    if (u.includes('gemini-3.5-flash-lite')) {
+      return new Response(JSON.stringify({ error: { message: 'Resource exhausted.' } }), { status: 429 });
+    }
+    return new Response(
+      JSON.stringify({
+        candidates: [{ content: { role: 'model', parts: [{ text: 'Answered by fallback model.' }] } }],
+      }),
+      { status: 200 },
+    );
+  };
+
+  const driver = mod.createGeminiFunctionCallingDriver({
+    apiKey: 'secret-key-fallback',
+    model: 'gemini-3.5-flash-lite',
+    fetchImpl: fakeFetch,
+    sleep: async (ms) => {
+      slept.push(ms);
+    },
+  });
+  const provider = mod.createSimulatedPaymentProvider();
+  const store = mod.createInMemoryStateStore();
+
+  const res = await mod.runAgentTurn({
+    sessionId: 'sess-fallback-model',
+    message: 'Check status of FK-55512',
+    court: 'order-aware',
+    driver,
+    provider,
+    store,
+  });
+
+  assert.equal(res.model, 'gemini-3.1-flash-lite');
+  assert.equal(res.modelFallback, true);
+  assert.equal(res.replyText, 'Answered by fallback model.');
+  assert.equal(modelsCalled.length, 4);
+  assert.deepEqual(slept, [1000, 3000]);
+  assert.ok(modelsCalled[0].includes('gemini-3.5-flash-lite'));
+  assert.ok(modelsCalled[3].includes('gemini-3.1-flash-lite'));
+});

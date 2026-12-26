@@ -452,6 +452,7 @@ export function LiveRefundAgent() {
                       <div className="chip-row">
                         <span className={`chip ${res.agentMode === 'live-gemini' ? 'chip--allowed' : ''}`}>
                           {agentBadgeLabel(res.agentMode)}
+                          {res.agentMode === 'live-gemini' && res.model ? ` · ${res.model}` : ''}
                         </span>
                         <span className="chip">
                           {res.chain.length === 0
@@ -464,7 +465,7 @@ export function LiveRefundAgent() {
                     <p className="agent-turn__reply">
                       <strong>Agent reply:</strong> {renderSafeMarkdown(res.replyText)}
                     </p>
-                    {res.modelFallback ? (
+                    {res.modelFallback && res.replyText.includes('AI reply unavailable') ? (
                       <p className="muted" role="status">
                         AI reply unavailable, showing confirmed result
                       </p>

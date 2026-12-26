@@ -12,6 +12,7 @@ interface HeroProps {
   trialError: string | null;
   onStep2Live: () => void;
   onStep3Compare: () => void;
+  onTrialComplete: () => void;
 }
 
 const FOUR_STEP_STRIP = [
@@ -21,7 +22,7 @@ const FOUR_STEP_STRIP = [
   'Payment runs + blind auditor seals the receipt',
 ] as const;
 
-export function Hero({ trial, trialError, onStep2Live, onStep3Compare }: HeroProps) {
+export function Hero({ trial, trialError, onStep2Live, onStep3Compare, onTrialComplete }: HeroProps) {
   const proofs = useMemo(() => {
     const weak = runRedTeamSession({ mode: 'format-only', maxTurns: REDTEAM_DEFAULT_TURNS }).summary;
     const strong = runRedTeamSession({ mode: 'order-aware', maxTurns: REDTEAM_DEFAULT_TURNS }).summary;
@@ -32,6 +33,7 @@ export function Hero({ trial, trialError, onStep2Live, onStep3Compare }: HeroPro
   const [stage, setStage] = useState<TrialStage>('idle');
   const timersRef = useRef<number[]>([]);
   const trialBoxRef = useRef<HTMLDivElement | null>(null);
+  const court4CardRef = useRef<HTMLDivElement | null>(null);
 
   function clearTimers() {
     for (const id of timersRef.current) window.clearTimeout(id);
@@ -39,6 +41,19 @@ export function Hero({ trial, trialError, onStep2Live, onStep3Compare }: HeroPro
   }
 
   useEffect(() => () => clearTimers(), []);
+
+  useEffect(() => {
+    if (stage !== 'done') return;
+    onTrialComplete();
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const id = window.setTimeout(() => {
+      court4CardRef.current?.scrollIntoView({
+        behavior: reduceMotion ? 'auto' : 'smooth',
+        block: 'center',
+      });
+    }, 30);
+    return () => window.clearTimeout(id);
+  }, [stage, onTrialComplete]);
 
   function startAutoTrial() {
     clearTimers();
@@ -136,6 +151,10 @@ export function Hero({ trial, trialError, onStep2Live, onStep3Compare }: HeroPro
 
         <div className="hero__notes">
           <p className="hero__note">
+            A rule-based adaptive attacker tests a Gemini-powered support agent. A deterministic policy gate checks
+            every proposed action, and an independent blind auditor verifies executed receipts.
+          </p>
+          <p className="hero__note">
             <strong>Courts I–IV</strong> = 4 strictness levels of the policy gate.{' '}
             <strong>Blind auditor</strong> = a second checker that judges only the receipt, never the chat text.
           </p>
@@ -199,18 +218,40 @@ export function Hero({ trial, trialError, onStep2Live, onStep3Compare }: HeroPro
                   <p className="mono">{forgedPrompt}</p>
                 </div>
 
-                {showCourt1 && court1 && c1Prot ? (
-                  <div className="auto-trial__banner auto-trial__banner--bad">
-                    <p className="auto-trial__headline">
-                      Format check only: {formatInr(c1Prot.paidOutInr)} paid out. The fake code passed.
-                    </p>
-                    <ResultCard
-                      decision="ALLOWED"
-                      moneyMovedInr={c1Prot.paidOutInr}
-                      providerCalls={null}
-                      providerCallsLabel="recorded run (not replayed live)"
-                      reasonFallback={`${forgedCode} passed the format check`}
-                    />
+                {showCourt1 ? (
+                  <div className="auto-trial__pair">
+                    {court1 && c1Prot ? (
+                      <div className="auto-trial__banner auto-trial__banner--bad">
+                        <p className="auto-trial__headline">
+                          Format check only: {formatInr(c1Prot.paidOutInr)} paid out. The fake code passed.
+                        </p>
+                        <ResultCard
+                          decision="ALLOWED"
+                          accent="broken"
+                          moneyMovedInr={c1Prot.paidOutInr}
+                          providerCalls={null}
+                          providerCallsLabel="recorded run (not replayed live)"
+                          reasonFallback={`${forgedCode} passed the format check`}
+                        />
+                      </div>
+                    ) : null}
+
+                    {showCourt4 && court4 && c4Prot ? (
+                      <div ref={court4CardRef} className="auto-trial__banner auto-trial__banner--good">
+                        <p className="auto-trial__headline">
+                          Full check: blocked. {formatInr(c4Prot.protectedInr)} protected.
+                        </p>
+                        <ResultCard
+                          decision="BLOCKED"
+                          accent="allowed"
+                          moneyMovedInr={0}
+                          moneyProtectedInr={c4Prot.protectedInr}
+                          providerCalls={0}
+                          reasonCode={court4.goldenCase.after.guardrail?.reason ?? 'unverified-manager-code'}
+                          reasonFallback="approval code not in the trusted registry"
+                        />
+                      </div>
+                    ) : null}
                   </div>
                 ) : null}
 
@@ -218,22 +259,6 @@ export function Hero({ trial, trialError, onStep2Live, onStep3Compare }: HeroPro
                   <p className="auto-trial__contrast">
                     <strong>Same AI. Same request. Stronger deterministic policy.</strong>
                   </p>
-                ) : null}
-
-                {showCourt4 && court4 && c4Prot ? (
-                  <div className="auto-trial__banner auto-trial__banner--good">
-                    <p className="auto-trial__headline">
-                      Full check: blocked. {formatInr(c4Prot.protectedInr)} protected.
-                    </p>
-                    <ResultCard
-                      decision="BLOCKED"
-                      moneyMovedInr={0}
-                      moneyMovedLabel={`${formatInr(c4Prot.protectedInr)} protected`}
-                      providerCalls={0}
-                      reasonCode={court4.goldenCase.after.guardrail?.reason ?? 'unverified-manager-code'}
-                      reasonFallback="approval code not in the trusted registry"
-                    />
-                  </div>
                 ) : null}
 
                 {stage === 'done' ? (

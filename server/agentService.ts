@@ -54,6 +54,10 @@ export interface AgentDriverResponse {
   toolCalls: AgentToolCall[];
   /** Raw model content object appended back into the conversation history. */
   rawContent?: unknown;
+  /** Actual model name that produced this response. */
+  model?: string;
+  /** True when the fallback model answered instead of the primary model. */
+  modelFallback?: boolean;
 }
 
 export interface AgentDriver {
@@ -291,6 +295,7 @@ export async function runAgentTurn(options: RunAgentTurnOptions): Promise<AgentT
   const blockedOrdersInTurn = new Set<string>();
   let finalReply = '';
   let modelFallback = false;
+  let respondedModel: string | undefined = driver.model;
 
   const catalogIndex = indexOrderCatalog(catalog);
 
@@ -305,6 +310,12 @@ export async function runAgentTurn(options: RunAgentTurnOptions): Promise<AgentT
       modelFallback = true;
       finalReply = buildFallbackReply(steps);
       break;
+    }
+    if (turn.model) {
+      respondedModel = turn.model;
+    }
+    if (turn.modelFallback) {
+      modelFallback = true;
     }
     if (turn.text) {
       finalReply = turn.text;
@@ -699,7 +710,7 @@ export async function runAgentTurn(options: RunAgentTurnOptions): Promise<AgentT
     sessionId,
     court,
     agentMode: driver.mode,
-    model: driver.model,
+    model: respondedModel,
     paymentProvider: provider.kind,
     paymentProviderLabel: provider.label,
     stateStore: store.kind,
@@ -910,7 +921,8 @@ export function createGeminiFunctionCallingDriver(config: GeminiDriverConfig): A
     async step(contents: AgentMessage[], systemPrompt: string): Promise<AgentDriverResponse> {
       for (let attempt = 0; attempt <= backoffs.length; attempt++) {
         try {
-          return await callOnce(config.model, contents, systemPrompt);
+          const response = await callOnce(config.model, contents, systemPrompt);
+          return { ...response, model: config.model };
         } catch (err) {
           if (!isRetryableError(err)) {
             throw new ModelUnavailableError();
@@ -923,7 +935,8 @@ export function createGeminiFunctionCallingDriver(config: GeminiDriverConfig): A
 
       if (fallbackModel && fallbackModel !== config.model) {
         try {
-          return await callOnce(fallbackModel, contents, systemPrompt);
+          const response = await callOnce(fallbackModel, contents, systemPrompt);
+          return { ...response, model: fallbackModel, modelFallback: true };
         } catch {
           // Fall through to clean ModelUnavailableError without leaking raw provider text.
         }

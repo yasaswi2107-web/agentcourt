@@ -85,6 +85,16 @@ export default function App() {
     scrollToId('results');
   }, []);
 
+  const markStep1Courts = useCallback(() => {
+    setRanCourts((prev) => {
+      if (prev.has('format-only') && prev.has('order-aware')) return prev;
+      const next = new Set(prev);
+      next.add('format-only');
+      next.add('order-aware');
+      return next;
+    });
+  }, []);
+
   return (
     <>
       <a href="#main" className="skip-link">
@@ -97,6 +107,7 @@ export default function App() {
           trialError={error}
           onStep2Live={showLiveAgent}
           onStep3Compare={step3Compare}
+          onTrialComplete={markStep1Courts}
         />
         <ErrorBoundary label="Live Refund Agent">
           <LiveRefundAgent />

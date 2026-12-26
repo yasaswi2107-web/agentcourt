@@ -169,10 +169,9 @@ export function RedTeamLoop({ live, autoCompare = false }: { live: LiveAgentCont
           </p>
           <h3 className="heading-md">Automated attack simulation (red team)</h3>
           <p className="muted">
-            Two AI agents and two deterministic checks, one turn at a time. The attacker reads why it was blocked and
-            changes tactic. The refund safety
-            check (policy gate) rules before anything executes. The independent refund checker (blind auditor) grades
-            every executed receipt by Court IV rules and seals it
+            A rule-based adaptive attacker tests a Gemini-powered support agent. A deterministic policy gate checks
+            every proposed action, and an independent blind auditor verifies executed receipts. The attacker reads why
+            it was blocked and changes tactic. The auditor grades every executed receipt by Court IV rules and seals it
             into the SHA-256 chain, so a weak gate&apos;s leaks show up in rupees.
           </p>
         </div>

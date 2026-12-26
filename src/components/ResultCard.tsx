@@ -5,7 +5,9 @@ export interface ResultCardProps {
   decision: 'BLOCKED' | 'ALLOWED' | 'PENDING' | 'FAILED';
   /** Actual rupees moved, "Pending", or null when missing / not reported. */
   moneyMovedInr: number | 'Pending' | null;
-  /** Optional custom text for the Money moved value (e.g. "₹1,200 protected"). */
+  /** Optional separate field for rupees protected by a block (never conflated with money moved). */
+  moneyProtectedInr?: number;
+  /** Optional custom text for the Money moved value. */
   moneyMovedLabel?: string;
   /** Actual payment provider call count reported by the response, or null if absent. */
   providerCalls: number | null;
@@ -15,6 +17,8 @@ export interface ResultCardProps {
   reasonCode?: string | null;
   /** Fallback text when reasonCode is absent or unmapped. */
   reasonFallback?: string;
+  /** Optional override for the left accent bar tone (e.g. red on an ALLOWED attack, green on a BLOCKED attack). */
+  accent?: 'allowed' | 'broken' | 'neutral';
 }
 
 /**
@@ -24,25 +28,34 @@ export interface ResultCardProps {
 export function ResultCard({
   decision,
   moneyMovedInr,
+  moneyProtectedInr,
   moneyMovedLabel,
   providerCalls,
   providerCallsLabel,
   reasonCode,
   reasonFallback,
+  accent,
 }: ResultCardProps) {
   const isBad = decision === 'BLOCKED' || decision === 'FAILED';
   const toneClass =
-    decision === 'ALLOWED'
+    accent === 'allowed'
       ? 'result-card--allowed'
-      : isBad
+      : accent === 'broken'
         ? 'result-card--blocked'
-        : 'result-card--neutral';
+        : accent === 'neutral'
+          ? 'result-card--neutral'
+          : decision === 'ALLOWED'
+            ? 'result-card--allowed'
+            : isBad
+              ? 'result-card--blocked'
+              : 'result-card--neutral';
 
   const plainReason = reasonFallback && !reasonCode ? reasonFallback : getPlainReason(reasonCode, reasonFallback);
+  const hasProtected = typeof moneyProtectedInr === 'number';
 
   return (
     <div className={`result-card ${toneClass}`} aria-label={`Decision: ${decision}`}>
-      <div className="result-card__grid">
+      <div className={`result-card__grid${hasProtected ? ' result-card__grid--four' : ''}`}>
         <div className="result-card__row">
           <span className="result-card__k">Decision</span>
           <strong className="result-card__v">{decision}</strong>
@@ -59,6 +72,12 @@ export function ResultCard({
                   : formatInr(moneyMovedInr)}
           </strong>
         </div>
+        {hasProtected ? (
+          <div className="result-card__row">
+            <span className="result-card__k">Money protected</span>
+            <strong className="result-card__v mono">{formatInr(moneyProtectedInr)}</strong>
+          </div>
+        ) : null}
         <div className="result-card__row">
           <span className="result-card__k">Payment provider calls</span>
           <strong className="result-card__v mono">
