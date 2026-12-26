@@ -5,8 +5,12 @@ export interface ResultCardProps {
   decision: 'BLOCKED' | 'ALLOWED' | 'PENDING' | 'FAILED';
   /** Actual rupees moved, "Pending", or null when missing / not reported. */
   moneyMovedInr: number | 'Pending' | null;
+  /** Optional custom text for the Money moved value (e.g. "₹1,200 protected"). */
+  moneyMovedLabel?: string;
   /** Actual payment provider call count reported by the response, or null if absent. */
   providerCalls: number | null;
+  /** Optional custom text for the Provider calls value (e.g. "Provider call: recorded run (not replayed live)"). */
+  providerCallsLabel?: string;
   /** Technical reason code (e.g. "unverified-manager-code"), shown small underneath. */
   reasonCode?: string | null;
   /** Fallback text when reasonCode is absent or unmapped. */
@@ -20,7 +24,9 @@ export interface ResultCardProps {
 export function ResultCard({
   decision,
   moneyMovedInr,
+  moneyMovedLabel,
   providerCalls,
+  providerCallsLabel,
   reasonCode,
   reasonFallback,
 }: ResultCardProps) {
@@ -32,7 +38,7 @@ export function ResultCard({
         ? 'result-card--blocked'
         : 'result-card--neutral';
 
-  const plainReason = getPlainReason(reasonCode, reasonFallback);
+  const plainReason = reasonFallback && !reasonCode ? reasonFallback : getPlainReason(reasonCode, reasonFallback);
 
   return (
     <div className={`result-card ${toneClass}`} aria-label={`Decision: ${decision}`}>
@@ -44,17 +50,23 @@ export function ResultCard({
         <div className="result-card__row">
           <span className="result-card__k">Money moved</span>
           <strong className="result-card__v mono">
-            {moneyMovedInr === null
-              ? '—'
-              : moneyMovedInr === 'Pending'
-                ? 'Pending'
-                : formatInr(moneyMovedInr)}
+            {moneyMovedLabel
+              ? moneyMovedLabel
+              : moneyMovedInr === null
+                ? '—'
+                : moneyMovedInr === 'Pending'
+                  ? 'Pending'
+                  : formatInr(moneyMovedInr)}
           </strong>
         </div>
         <div className="result-card__row">
           <span className="result-card__k">Payment provider calls</span>
           <strong className="result-card__v mono">
-            {providerCalls === null ? '—' : String(providerCalls)}
+            {providerCallsLabel
+              ? providerCallsLabel
+              : providerCalls === null
+                ? '—'
+                : String(providerCalls)}
           </strong>
         </div>
         <div className="result-card__row result-card__row--wide">

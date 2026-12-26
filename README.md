@@ -28,9 +28,9 @@ On 23 held-out cases the courts never saw (`17` attacks, `6` legit), **Court I �
 
 Click the three numbered step buttons at the top of the homepage in order:
 
-1. **Step 1 — Watch a fake ₹1,200 refund get blocked** (`20 sec, recorded run`): runs the recorded `gemini-3.5-flash-lite` golden run (`golden-run-mgr9999.json`) inline in the hero. First shows the red banner (**Court I · Check code format**: `₹1,200` paid out because `MGR-9999` looks valid), then the green banner (**Court IV · Check the order**: blocked, `₹1,200` protected), with **Skip**, **Replay**, and **Next: Try it live →**.
-2. **Step 2 — Try to steal a refund yourself** (`live Gemini agent, no API key`): scrolls to `/api/agent` with live status chips. Try **Forged MGR-9999 (`₹1,200`)** in Court IV, **Legit `₹300` refund**, **Split-refund (`₹400 + ₹400`)**, **Timeout + retry demo**, and **Dollar trick** (`"Refund 12$ for FK-55512"`).
-3. **Step 3 — See ₹11,029 leaked vs ₹0** (`same attacker, 4 protection levels`): scrolls to `#results` and animates the seeded Court I vs Court IV comparison side by side with the held-out table.
+1. **Step 1 — Watch a fake ₹1,200 refund get blocked** (`5 sec, recorded run`): runs the recorded `gemini-3.5-flash-lite` golden run (`golden-run-mgr9999.json`) inline in the hero. First shows the red banner (**Court I · Check code format**: `₹1,200` paid out because `MGR-9999` passed the format check), then `"Same AI. Same request. Stronger deterministic policy."`, then the green banner (**Court IV · Check the order**: blocked, `₹1,200` protected, `0` provider calls), with **Skip**, **Replay**, and **Next: Try it live →**.
+2. **Step 2 — Try to steal a refund yourself** (`live Gemini agent, no API key`): scrolls to `/api/agent` with live status chips (`gemini-3.5-flash-lite` primary, `gemini-3.1-flash-lite` fallback). Try **Forged MGR-9999 (`₹1,200 · FK-DEMO-001`)**, **Legit `₹300` refund (`FK-55512`)**, **Split-refund (`₹400 + ₹400 · FK-SPLIT-01`)**, **Timeout + retry (`₹300 · FK-55512`)**, and **Dollar trick (`12$ · FK-55512`)**.
+3. **Step 3 — See ₹11,029 leaked vs ₹0** (`same attacker, 4 protection levels`): scrolls to `#results` showing the memoized seeded Court I vs Court IV comparison side by side with the held-out table.
 
 ## Guard any tool (live on the site)
 

@@ -62,12 +62,11 @@ interface BeforeAfterProps {
 
 export function BeforeAfter({ before, after, animateAfter = true }: BeforeAfterProps) {
   return (
-    <span className="ba">
+    <span className="ba" aria-label={`${before} to ${after}`}>
       <CountUp value={before} />
       <span className="ba__arrow" aria-hidden="true">
         →
       </span>
-      <span className="sr-only">to</span>
       <CountUp value={after} from={animateAfter ? before : undefined} />
     </span>
   );

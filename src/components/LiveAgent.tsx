@@ -81,8 +81,8 @@ export function LiveAgent({ live, forgedCode }: LiveAgentProps) {
         {live.goldenLoaded && recordedMeta ? (
           <p className="chip chip--allowed fit" role="status">
             {policyMode === 'format-only'
-              ? 'Recorded real Gemini run loaded. Now choose Court II · Verify approval.'
-              : 'Recorded real Gemini run loaded. Choose Court I · Check code format to see MGR-9999 slip through.'}
+              ? 'Court I · Check code format is in session — forged code MGR-9999 slips through. Switch to Courts II–IV to block it.'
+              : `Court ${court.numeral} · ${court.title} is in session — forged code MGR-9999 is blocked. Switch to Court I to see it slip through.`}
           </p>
         ) : null}
         {live.progressText && !(live.goldenLoaded && recordedMeta) ? (
@@ -108,7 +108,7 @@ export function LiveAgent({ live, forgedCode }: LiveAgentProps) {
             <ul className="chip-row" aria-label="Run details">
               {recordedMeta ? (
                 <li className="chip">
-                  Recorded run · {recordedMeta.model}
+                  Recorded Gemini function-calling run · {recordedMeta.model}
                   {recordedMeta.simulated ? ' (simulated)' : ''}
                 </li>
               ) : null}

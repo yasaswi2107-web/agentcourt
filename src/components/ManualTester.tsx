@@ -188,7 +188,7 @@ export function ManualTester() {
               <p className="mono">{trial.verdict.reason}</p>
             </>
           ) : (
-            <VerdictStamp verdict="No action attempted" />
+            <span className="chip">Not run yet</span>
           )}
         </section>
       </div>

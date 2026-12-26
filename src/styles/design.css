@@ -2251,6 +2251,23 @@ select {
   font: 800 16px / 1.3 var(--sans);
 }
 
+.auto-trial__contrast {
+  text-align: center;
+  padding: 8px 12px;
+  font: 800 15px / 1.3 var(--sans);
+  letter-spacing: 0.01em;
+}
+
+.well,
+.well--pre,
+.spend-list li,
+.reg-mini li,
+.registry__item,
+.agent-step__args {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
 .auto-trial__next {
   display: flex;
   flex-wrap: wrap;

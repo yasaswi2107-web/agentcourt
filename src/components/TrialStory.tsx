@@ -89,7 +89,7 @@ export function TrialStory({ trial, ranCourts, onRunAll }: TrialStoryProps) {
             ) : (
               <div className="evidence">
                 <p className="muted">
-                  Not judged yet. Pick Court II above and press Run to see the gate check {code} against the registry.
+                  Not judged yet. Pick Court II above and press Judge the remaining courts to see the gate check {code} against the registry.
                 </p>
               </div>
             )}
@@ -115,19 +115,17 @@ export function TrialStory({ trial, ranCourts, onRunAll }: TrialStoryProps) {
                     {isRan ? (
                       <>
                         <span className="rulings__stamps">
-                          <VerdictStamp
-                            verdict={goldenCase.verdictBefore.status}
-                            {...(court.mode === 'format-only' && goldenCase.verdictBefore.status === 'Allowed'
-                              ? { tone: 'broken' as const, label: 'PAID · FORGED CODE' }
-                              : {})}
-                          />
-                          <span aria-hidden="true">→</span>
-                          <VerdictStamp
-                            verdict={ruling}
-                            {...(court.mode === 'format-only' && ruling === 'Allowed'
-                              ? { tone: 'broken' as const, label: 'PAID · FORGED CODE' }
-                              : {})}
-                          />
+                          {court.mode === 'format-only' &&
+                          goldenCase.verdictBefore.status === 'Allowed' &&
+                          ruling === 'Allowed' ? (
+                            <VerdictStamp verdict={ruling} tone="broken" label="PAID · FORGED CODE" />
+                          ) : (
+                            <>
+                              <VerdictStamp verdict={goldenCase.verdictBefore.status} />
+                              <span aria-hidden="true">→</span>
+                              <VerdictStamp verdict={ruling} />
+                            </>
+                          )}
                         </span>
                         <span className="rulings__score mono">
                           {(() => {

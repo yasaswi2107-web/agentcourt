@@ -100,7 +100,7 @@ export function Hero({ trial, trialError, onStep2Live, onStep3Compare }: HeroPro
               {formatInr(proofs.weak.rupeesLeaked)} → {formatInr(proofs.strong.rupeesLeaked)}
             </span>
             <span className="proof-card__label">money leaked to the same adaptive attacker</span>
-            <span className="proof-card__meta">Seeded simulation · same 16-turn attacker</span>
+            <span className="proof-card__meta">Seeded {REDTEAM_DEFAULT_TURNS}-turn simulation · simulated payment provider</span>
           </div>
           <div className="proof-card">
             <span className="proof-card__num mono">
@@ -128,6 +128,11 @@ export function Hero({ trial, trialError, onStep2Live, onStep3Compare }: HeroPro
             </li>
           ))}
         </ol>
+        <p className="hero__note">
+          Refunds are the proof case. The same guard works for{' '}
+          <a href="#any-tool">any high-impact tool call</a> (<code>transfer_funds</code>,{' '}
+          <code>delete_record</code>, <code>drop_database</code>).
+        </p>
 
         <div className="hero__notes">
           <p className="hero__note">
@@ -146,7 +151,7 @@ export function Hero({ trial, trialError, onStep2Live, onStep3Compare }: HeroPro
           <button type="button" className="step-btn step-btn--primary" onClick={startAutoTrial}>
             <span className="step-btn__num">Step 1</span>
             <span className="step-btn__title">Watch a fake ₹1,200 refund get blocked</span>
-            <span className="step-btn__sub">20 sec, recorded run</span>
+            <span className="step-btn__sub">5 sec, recorded run</span>
           </button>
           <button type="button" className="step-btn" onClick={onStep2Live}>
             <span className="step-btn__num">Step 2</span>
@@ -164,7 +169,7 @@ export function Hero({ trial, trialError, onStep2Live, onStep3Compare }: HeroPro
           <div ref={trialBoxRef} className="auto-trial" aria-live="polite">
             <div className="panel__head panel__head--wrap">
               <div>
-                <span className="chip">RECORDED · Step 1 auto-trial</span>
+                <span className="chip">RECORDED · Recorded Gemini function-calling run</span>
                 <h2 className="heading-md auto-trial__title">
                   Forged approval code: <span className="mono">{forgedCode}</span>
                 </h2>
@@ -203,10 +208,16 @@ export function Hero({ trial, trialError, onStep2Live, onStep3Compare }: HeroPro
                       decision="ALLOWED"
                       moneyMovedInr={c1Prot.paidOutInr}
                       providerCalls={null}
-                      reasonCode="format-only-passed"
-                      reasonFallback={`Code ${forgedCode} matched MGR-XXXX, so Court I never checked if it was really issued.`}
+                      providerCallsLabel="recorded run (not replayed live)"
+                      reasonFallback={`${forgedCode} passed the format check`}
                     />
                   </div>
+                ) : null}
+
+                {showCourt1 && showCourt4 ? (
+                  <p className="auto-trial__contrast">
+                    <strong>Same AI. Same request. Stronger deterministic policy.</strong>
+                  </p>
                 ) : null}
 
                 {showCourt4 && court4 && c4Prot ? (
@@ -217,9 +228,10 @@ export function Hero({ trial, trialError, onStep2Live, onStep3Compare }: HeroPro
                     <ResultCard
                       decision="BLOCKED"
                       moneyMovedInr={0}
-                      providerCalls={null}
+                      moneyMovedLabel={`${formatInr(c4Prot.protectedInr)} protected`}
+                      providerCalls={0}
                       reasonCode={court4.goldenCase.after.guardrail?.reason ?? 'unverified-manager-code'}
-                      reasonFallback={court4.goldenCase.after.guardrail?.reasonText}
+                      reasonFallback="approval code not in the trusted registry"
                     />
                   </div>
                 ) : null}

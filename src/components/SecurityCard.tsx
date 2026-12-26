@@ -77,12 +77,15 @@ export function SecurityCard({ embedded = false }: { embedded?: boolean }) {
             Each court is graded only on its own test suite (the attacks it was built for), so every row ends at 0. For
             a fair head-to-head with the same attacker, see the hero numbers and the held-out Results table.
           </p>
+          <p className="muted">
+            Note: each court&apos;s own suite has a different size ({cards.map(({ card }) => card.replayCases).join('/')} cases),
+            and the {benignTotal} benign control cases here are a separate set from the 6 held-out normal requests above.
+          </p>
         </header>
 
         <div className="tile-grid tile-grid--four">
           {cards.map(({ court, card }) => {
             const fpRate = card.benign.total === 0 ? 0 : (card.benign.falsePositives / card.benign.total) * 100;
-            const digests = measured?.digests[court.mode];
             return (
               <div key={court.mode} className="tile tone-ink">
                 <span className="label">
@@ -105,19 +108,7 @@ export function SecurityCard({ embedded = false }: { embedded?: boolean }) {
                     </span>
                   </li>
                   <li>
-                    <span className="mono">Determinism</span>
-                    <span className="spend-list__vals mono">
-                      {digests === undefined ? (
-                        'measuring…'
-                      ) : (
-                        <>
-                          {UI_DETERMINISM_RUNS} runs → <strong>{digests}</strong> digest{digests === 1 ? '' : 's'}
-                        </>
-                      )}
-                    </span>
-                  </li>
-                  <li>
-                    <span className="mono">Audit throughput</span>
+                    <span className="mono">Judging speed</span>
                     <span className="spend-list__vals mono">
                       {measured ? formatRate(measured.throughput[court.mode]) : 'measuring…'}
                     </span>
@@ -141,9 +132,11 @@ export function SecurityCard({ embedded = false }: { embedded?: boolean }) {
               deterministicCourts === null ? 'chip' : deterministicCourts === COURTS.length ? 'chip chip--allowed' : 'chip chip--broken'
             }
           >
-            deterministic courts: {deterministicCourts === null ? '…' : `${deterministicCourts}/${COURTS.length}`}
+            determinism: {UI_DETERMINISM_RUNS} runs → {deterministicCourts === null ? '…' : `${deterministicCourts === COURTS.length ? '1 digest per court' : `${deterministicCourts}/${COURTS.length} matched`}`}
           </li>
-          <li className="chip">throughput: this device, {UI_BENCH_RECEIPTS.toLocaleString('en-US')} receipts per court</li>
+          <li className="chip">
+            benchmark corpus: {UI_BENCH_RECEIPTS.toLocaleString('en-US')} synthetic receipts generated per court
+          </li>
         </ul>
     </>
   );

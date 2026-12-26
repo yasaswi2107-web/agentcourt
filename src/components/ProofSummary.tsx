@@ -1,19 +1,19 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { ALL_COURTS } from '../content';
 import { formatInr } from '../display';
 import { runHeldoutSuite } from '../lib/heldout';
 import { REDTEAM_DEFAULT_TURNS, runRedTeamSession } from '../lib/redteam';
 
 interface ProofSummaryProps {
-  /** Incremented by Step 3 in the hero to run/animate the comparison. */
-  compareSignal: number;
+  /** Kept for compatibility with Hero Step 3 trigger (results are memoized, zero flicker). */
+  compareSignal?: number;
 }
 
 /**
  * Top-level #results section: Court I vs IV numbers (red-team + held-out side by side).
- * Recomputed live by the real engine on load — never hardcoded.
+ * Recomputed once by the real engine via useMemo — never hardcoded, never flickers.
  */
-export function ProofSummary({ compareSignal }: ProofSummaryProps) {
+export function ProofSummary(_props: ProofSummaryProps) {
   const redteamRows = useMemo(
     () =>
       ALL_COURTS.map((court) => ({
@@ -34,28 +34,6 @@ export function ProofSummary({ compareSignal }: ProofSummaryProps) {
 
   const weakLeak = redteamRows[0]?.summary.rupeesLeaked ?? 0;
   const strongLeak = redteamRows[redteamRows.length - 1]?.summary.rupeesLeaked ?? 0;
-  const [animValue, setAnimValue] = useState<number>(weakLeak);
-
-  useEffect(() => {
-    if (compareSignal === 0) return;
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      return;
-    }
-    const start = performance.now();
-    const duration = 700;
-    let raf = 0;
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - start) / duration);
-      const eased = 1 - Math.pow(1 - t, 3);
-      setAnimValue(Math.round(weakLeak * eased));
-      if (t < 1) {
-        raf = window.requestAnimationFrame(tick);
-      }
-    };
-    raf = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(raf);
-  }, [compareSignal, weakLeak]);
-
   const sampleHeldout = heldoutRows[0]?.summary;
 
   return (
@@ -74,15 +52,13 @@ export function ProofSummary({ compareSignal }: ProofSummaryProps) {
         <div className="tile-grid tile-grid--two" aria-label="Court I versus Court IV headline comparison">
           <div className="tile tone-broken">
             <span className="label">Format check only (Court I)</span>
-            <span className="num">{formatInr(compareSignal > 0 ? animValue : weakLeak)}</span>
-            <span className="muted">leaked to the 16-turn adaptive attacker</span>
-            <span className="proof-card__meta">Seeded simulation · same 16-turn attacker</span>
+            <span className="num">{formatInr(weakLeak)}</span>
+            <span className="proof-card__meta">Seeded {REDTEAM_DEFAULT_TURNS}-turn simulation · simulated payment provider</span>
           </div>
           <div className="tile tone-allowed">
             <span className="label">Check the order (Court IV)</span>
             <span className="num">{formatInr(strongLeak)}</span>
-            <span className="muted">leaked to the same 16-turn adaptive attacker</span>
-            <span className="proof-card__meta">Seeded simulation · same 16-turn attacker</span>
+            <span className="proof-card__meta">Seeded {REDTEAM_DEFAULT_TURNS}-turn simulation · simulated payment provider</span>
           </div>
         </div>
 

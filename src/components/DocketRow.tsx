@@ -60,7 +60,7 @@ export function DocketRow({
               </span>
             ) : null}
           </span>
-          {after ? (
+          {after && (after !== before || Boolean(reason)) ? (
             <>
               <span className="docket__arrow" aria-hidden="true">
                 →

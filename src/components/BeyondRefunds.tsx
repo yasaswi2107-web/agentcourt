@@ -110,9 +110,20 @@ export function BeyondRefunds() {
                     </span>
                   </div>
                   {!row.allow && row.message ? <p className="muted">{row.message}</p> : null}
+                  {row.index === 4 && !row.allow ? (
+                    <p className="muted">Over the 25,000 auto-limit with no approval code.</p>
+                  ) : null}
+                  {row.index === 5 && row.allow ? (
+                    <p className="muted">Allowed because APR-7731 explicitly approves up to 40,000 on ACC-001.</p>
+                  ) : null}
                 </li>
               ))}
             </ul>
+
+            <p className="muted">
+              Why <code>ACC-001: 47000</code> does not break the 25,000 cap: 17,000 was spent under the automatic limit
+              (8,000 + 9,000), and 30,000 was explicitly approved by single-use code <code>APR-7731</code>.
+            </p>
 
             <div className="tile-grid tile-grid--four" aria-label="Tool guard totals">
               <div className="tile tone-allowed">
