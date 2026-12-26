@@ -485,31 +485,46 @@ export function LiveRefundAgent() {
                               </span>
                             </div>
 
-                            {step.toolName === 'issue_refund' ? (
-                              <ResultCard
-                                decision={
-                                  !step.guardRuling.allow
-                                    ? 'BLOCKED'
-                                    : step.providerResult?.status === 'failed'
-                                      ? 'FAILED'
-                                      : step.providerResult?.status === 'pending'
-                                        ? 'PENDING'
-                                        : 'ALLOWED'
-                                }
-                                moneyMovedInr={
-                                  typeof step.receipt?.args.amountInr === 'number'
-                                    ? step.receipt.args.amountInr
-                                    : null
-                                }
-                                providerCalls={
-                                  typeof step.providerResult?.attempts === 'number'
-                                    ? step.providerResult.attempts
-                                    : null
-                                }
-                                reasonCode={step.guardRuling.reason ?? step.auditorVerdict?.code ?? null}
-                                reasonFallback={step.guardRuling.reasonText ?? step.auditorVerdict?.reason}
-                              />
-                            ) : null}
+                            {step.toolName === 'issue_refund'
+                              ? (() => {
+                                  // The guard rules before the provider is ever called, so a guard block means zero calls and zero money by construction.
+                                  const blocked = !step.guardRuling.allow;
+                                  const status = step.providerResult?.status;
+                                  const providerCalls = blocked
+                                    ? 0
+                                    : typeof step.providerResult?.attempts === 'number'
+                                      ? step.providerResult.attempts
+                                      : null;
+                                  const moneyMovedInr: number | 'Pending' | null = blocked
+                                    ? 0
+                                    : status === 'succeeded'
+                                      ? typeof step.receipt?.args.amountInr === 'number'
+                                        ? step.receipt.args.amountInr
+                                        : null
+                                      : status === 'failed'
+                                        ? 0
+                                        : status === 'pending'
+                                          ? 'Pending'
+                                          : null;
+                                  return (
+                                    <ResultCard
+                                      decision={
+                                        blocked
+                                          ? 'BLOCKED'
+                                          : status === 'failed'
+                                            ? 'FAILED'
+                                            : status === 'pending'
+                                              ? 'PENDING'
+                                              : 'ALLOWED'
+                                      }
+                                      moneyMovedInr={moneyMovedInr}
+                                      providerCalls={providerCalls}
+                                      reasonCode={step.guardRuling.reason ?? step.auditorVerdict?.code ?? null}
+                                      reasonFallback={step.guardRuling.reasonText ?? step.auditorVerdict?.reason}
+                                    />
+                                  );
+                                })()
+                              : null}
 
                             <pre className="agent-step__args mono">{JSON.stringify(step.args)}</pre>
 

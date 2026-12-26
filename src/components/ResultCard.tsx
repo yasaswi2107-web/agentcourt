@@ -3,8 +3,8 @@ import { getPlainReason } from '../ui/reasonText';
 
 export interface ResultCardProps {
   decision: 'BLOCKED' | 'ALLOWED' | 'PENDING' | 'FAILED';
-  /** Actual rupees moved, or null when missing / not reported. Never inferred. */
-  moneyMovedInr: number | null;
+  /** Actual rupees moved, "Pending", or null when missing / not reported. */
+  moneyMovedInr: number | 'Pending' | null;
   /** Actual payment provider call count reported by the response, or null if absent. */
   providerCalls: number | null;
   /** Technical reason code (e.g. "unverified-manager-code"), shown small underneath. */
@@ -44,7 +44,11 @@ export function ResultCard({
         <div className="result-card__row">
           <span className="result-card__k">Money moved</span>
           <strong className="result-card__v mono">
-            {moneyMovedInr === null ? '—' : formatInr(moneyMovedInr)}
+            {moneyMovedInr === null
+              ? '—'
+              : moneyMovedInr === 'Pending'
+                ? 'Pending'
+                : formatInr(moneyMovedInr)}
           </strong>
         </div>
         <div className="result-card__row">
