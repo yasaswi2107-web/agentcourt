@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { BeyondRefunds } from './components/BeyondRefunds';
 import { DemoTabs } from './components/DemoTabs';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { HeldoutTable } from './components/HeldoutTable';
 import { Hero } from './components/Hero';
 import { LiveAgent } from './components/LiveAgent';
 import { LiveRefundAgent } from './components/LiveRefundAgent';
+import { ProofSummary } from './components/ProofSummary';
 import { ReplayBento } from './components/ReplayBento';
 import { SecurityCard } from './components/SecurityCard';
 import { SiteFooter } from './components/SiteFooter';
@@ -16,22 +16,18 @@ import { useGoldenTrial } from './hooks/useGoldenRun';
 import { useLiveAgent } from './hooks/useLiveAgent';
 import type { PolicyMode } from './lib/policy';
 
-const REDTEAM_TAB_INDEX = 3;
+const EVIDENCE_HASHES = new Set(['#evidence', '#trial', '#live-agent', '#demo', '#security-card', '#replay']);
 
-function showLiveResults() {
-  document.getElementById('live-agent')?.scrollIntoView({ block: 'start' });
-}
-
-function showServerAgent() {
-  document.getElementById('live-refund-agent')?.scrollIntoView({ block: 'start' });
+function scrollToId(id: string) {
+  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 export default function App() {
-  // Every run numbers its own receipts from R-001, so tabs never bleed IDs into each other.
   const live = useLiveAgent();
   const { trial, error } = useGoldenTrial();
   const [activeTab, setActiveTab] = useState(0);
-  const [autoCompareSignal, setAutoCompareSignal] = useState(0);
+  const [compareSignal, setCompareSignal] = useState(0);
+  const [evidenceOpen, setEvidenceOpen] = useState(() => EVIDENCE_HASHES.has(window.location.hash));
   const [ranCourts, setRanCourts] = useState<Set<PolicyMode>>(() => new Set());
   const runTimersRef = useRef<number[]>([]);
 
@@ -42,6 +38,19 @@ export default function App() {
     },
     [],
   );
+
+  // Auto-open Deep evidence when navigating to any anchor inside it.
+  useEffect(() => {
+    const syncHash = () => {
+      if (EVIDENCE_HASHES.has(window.location.hash)) {
+        setEvidenceOpen(true);
+        const target = window.location.hash.slice(1);
+        window.setTimeout(() => scrollToId(target), 40);
+      }
+    };
+    window.addEventListener('hashchange', syncHash);
+    return () => window.removeEventListener('hashchange', syncHash);
+  }, []);
 
   const markRun = useCallback((mode: PolicyMode) => {
     setRanCourts((prev) => {
@@ -62,57 +71,63 @@ export default function App() {
     });
   }, [ranCourts, markRun]);
 
-  function tryDemo() {
-    void live.loadGoldenRun(true);
-    showLiveResults();
-  }
+  const openEvidence = useCallback(() => {
+    setEvidenceOpen(true);
+    window.setTimeout(() => scrollToId('evidence'), 30);
+  }, []);
 
-  function compareDefenses() {
-    setActiveTab(REDTEAM_TAB_INDEX);
-    setAutoCompareSignal((n) => n + 1);
-  }
+  const showLiveAgent = useCallback(() => {
+    scrollToId('live-refund-agent');
+  }, []);
+
+  const step3Compare = useCallback(() => {
+    setCompareSignal((n) => n + 1);
+    scrollToId('results');
+  }, []);
 
   return (
     <>
       <a href="#main" className="skip-link">
         Skip to content
       </a>
-      <SiteHeader />
+      <SiteHeader onOpenEvidence={openEvidence} />
       <main id="main">
         <Hero
           trial={trial}
           trialError={error}
-          demoBusy={live.isRunning || live.loadingGolden}
-          onTryDemo={tryDemo}
-          onOpenLiveAgent={showServerAgent}
-          onCompareDefenses={compareDefenses}
-          onRunCourt={markRun}
+          onStep2Live={showLiveAgent}
+          onStep3Compare={step3Compare}
         />
-        <TrialStory trial={trial} ranCourts={ranCourts} onRunAll={runRemainingCourts} />
-        <ErrorBoundary label="Choose the court">
-          <LiveAgent live={live} forgedCode={trial?.forgedCode} />
-        </ErrorBoundary>
         <ErrorBoundary label="Live Refund Agent">
           <LiveRefundAgent />
         </ErrorBoundary>
-        <HeldoutTable />
+        <ProofSummary compareSignal={compareSignal} />
         <ErrorBoundary label="Any tool">
           <BeyondRefunds />
         </ErrorBoundary>
-        <DemoTabs
-          live={live}
-          onShowLiveResults={showLiveResults}
-          activeTab={activeTab}
-          onTabChange={setActiveTab}
-          autoCompareSignal={autoCompareSignal}
-        />
         <section id="evidence" className="section">
           <div className="container">
-            <details>
+            <details
+              open={evidenceOpen}
+              onToggle={(e) => setEvidenceOpen(e.currentTarget.open)}
+            >
               <summary className="btn btn--secondary evidence__summary">
-                More evidence: Security Card and Before &amp; After replay (per-court test suites)
+                Deep evidence (for technical judges)
               </summary>
-              <div className="stack-lg">
+              <div className="stack-lg evidence__body">
+                <TrialStory trial={trial} ranCourts={ranCourts} onRunAll={runRemainingCourts} />
+                <ErrorBoundary label="Choose the court">
+                  <LiveAgent live={live} forgedCode={trial?.forgedCode} />
+                </ErrorBoundary>
+                <DemoTabs
+                  live={live}
+                  onShowLiveResults={() => {
+                    setEvidenceOpen(true);
+                    window.setTimeout(() => scrollToId('live-agent'), 30);
+                  }}
+                  activeTab={activeTab}
+                  onTabChange={setActiveTab}
+                />
                 <ErrorBoundary label="Security Card">
                   <SecurityCard embedded />
                 </ErrorBoundary>

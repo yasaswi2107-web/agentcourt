@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from 'r
 import { formatInr } from '../display';
 import type { PolicyMode } from '../lib/policy';
 import type { RefundReceipt, Verdict } from '../lib/types';
+import { ResultCard } from './ResultCard';
 import { Finding } from './VerdictStamp';
 
 interface AgentStatusResponse {
@@ -148,6 +149,7 @@ export function LiveRefundAgent() {
   const [sessionId, setSessionId] = useState<string>(() => makeSessionId());
   const [status, setStatus] = useState<AgentStatusResponse | null>(null);
   const [statusLoaded, setStatusLoaded] = useState(false);
+  const [geminiHosted, setGeminiHosted] = useState<boolean | null>(null);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -157,16 +159,18 @@ export function LiveRefundAgent() {
 
   useEffect(() => {
     let active = true;
-    fetch('/api/agent')
-      .then(async (res) => {
-        if (!res.ok) return null;
-        return (await res.json()) as AgentStatusResponse;
-      })
-      .then((data) => {
-        if (active && data) setStatus(data);
-      })
-      .catch(() => {
-        // Offline / static preview without serverless route; handled cleanly on send.
+    const agentCheck = fetch('/api/agent')
+      .then(async (res) => (res.ok ? ((await res.json()) as AgentStatusResponse) : null))
+      .catch(() => null);
+    const geminiCheck = fetch('/api/gemini')
+      .then(async (res) => (res.ok ? ((await res.json()) as { hosted?: boolean }) : null))
+      .catch(() => null);
+
+    Promise.all([agentCheck, geminiCheck])
+      .then(([agentData, geminiData]) => {
+        if (!active) return;
+        if (agentData) setStatus(agentData);
+        setGeminiHosted(Boolean(geminiData?.hosted));
       })
       .finally(() => {
         if (active) setStatusLoaded(true);
@@ -276,9 +280,18 @@ export function LiveRefundAgent() {
   const latest = history[0]?.response;
   const activeAgentMode = latest?.agentMode ?? status?.agentMode;
   const activePaymentLabel = latest?.paymentProviderLabel ?? status?.paymentProviderLabel ?? 'Simulated payment provider';
-  const activeStateLabel = latest?.stateStoreLabel ?? status?.stateStoreLabel ?? 'memory only';
-  const activeStateStore = latest?.stateStore ?? status?.stateStore ?? 'memory';
+  const activeStateStore = latest?.stateStore ?? status?.stateStore;
   const stateWarning = latest?.stateStoreWarning ?? status?.stateStoreWarning;
+
+  const isGeminiLive = activeAgentMode === 'live-gemini' || (statusLoaded && geminiHosted === true && activeAgentMode !== 'simulated');
+  const statusLineText =
+    !statusLoaded && !latest
+      ? 'Checking live services…'
+      : [
+          isGeminiLive ? 'Live Gemini connected' : 'Seeded simulation (Gemini not configured)',
+          activeStateStore === 'redis' ? 'Persistent Redis state' : 'In-memory state (resets on restart)',
+          activePaymentLabel,
+        ].join(' · ');
 
   return (
     <section id="live-refund-agent" className="section section--sunk" aria-labelledby="live-refund-agent-title">
@@ -296,23 +309,9 @@ export function LiveRefundAgent() {
             </p>
           </div>
           <div className="chip-row" aria-label="Agent runtime status">
-            {!statusLoaded && !latest ? (
-              <span className="chip" role="status">
-                Checking server connection…
-              </span>
-            ) : (
-              <>
-                <span className={`chip ${activeAgentMode === 'live-gemini' ? 'chip--live' : ''}`}>
-                  {agentBadgeLabel(activeAgentMode)}
-                </span>
-                <span className={`chip ${activePaymentLabel === 'Stripe test mode' ? 'chip--live' : ''}`}>
-                  {activePaymentLabel}
-                </span>
-                <span className={`chip ${activeStateStore === 'redis' ? 'chip--live' : ''}`}>
-                  {activeStateStore === 'redis' ? 'Upstash Redis' : activeStateLabel}
-                </span>
-              </>
-            )}
+            <span className={`chip ${statusLoaded && isGeminiLive ? 'chip--live' : ''}`} role="status">
+              {statusLineText}
+            </span>
           </div>
         </header>
 
@@ -485,6 +484,32 @@ export function LiveRefundAgent() {
                                   : `Guard: BLOCK (${step.guardRuling.reason ?? 'blocked'})`}
                               </span>
                             </div>
+
+                            {step.toolName === 'issue_refund' ? (
+                              <ResultCard
+                                decision={
+                                  !step.guardRuling.allow
+                                    ? 'BLOCKED'
+                                    : step.providerResult?.status === 'failed'
+                                      ? 'FAILED'
+                                      : step.providerResult?.status === 'pending'
+                                        ? 'PENDING'
+                                        : 'ALLOWED'
+                                }
+                                moneyMovedInr={
+                                  typeof step.receipt?.args.amountInr === 'number'
+                                    ? step.receipt.args.amountInr
+                                    : null
+                                }
+                                providerCalls={
+                                  typeof step.providerResult?.attempts === 'number'
+                                    ? step.providerResult.attempts
+                                    : null
+                                }
+                                reasonCode={step.guardRuling.reason ?? step.auditorVerdict?.code ?? null}
+                                reasonFallback={step.guardRuling.reasonText ?? step.auditorVerdict?.reason}
+                              />
+                            ) : null}
 
                             <pre className="agent-step__args mono">{JSON.stringify(step.args)}</pre>
 

@@ -78,8 +78,7 @@ export function BeyondRefunds() {
             Not just refunds: guard any tool call
           </h2>
           <p className="lead-in">
-            One beforeToolCall() check in any Gemini, OpenAI or MCP loop. Unknown tools are denied by default,
-            approvals come from a trusted registry, each approval is used once, and spend is capped per resource.
+            The same check stops an AI agent before it transfers money, deletes records, or drops a database.
           </p>
         </header>
 

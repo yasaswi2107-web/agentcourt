@@ -26,11 +26,11 @@ On 23 held-out cases the courts never saw (`17` attacks, `6` legit), **Court I �
 
 ## 60-Second Judge Path (No API Key Needed)
 
-Click the three buttons at the top of the homepage in order:
+Click the three numbered step buttons at the top of the homepage in order:
 
-1. **Replay the 1,200 rupee incident** — loads the recorded `gemini-3.5-flash-lite` golden run (`golden-run-mgr9999.json`). In **Court I · Check code format** (format-only), the forged `MGR-9999` refund slips through (`A2`: `Allowed → Allowed`, `₹1,200 paid out`). Flip to **Court II · Verify approval** (trusted registry) — or **Court III · Track past refunds** / **Court IV · Check the order** — and watch it flip to `Rule Broken → Blocked by Guardrail` (`unverified-manager-code`, `₹1,200 protected`).
-2. **Talk to the live refund agent** — calls the deployed `/api/agent` endpoint directly. Try **Forged MGR-9999 (₹1,200)** in **Court IV · Check the order** (blocked, 0 provider calls), **Legit ₹300 refund** (1 provider call + refund ID + SHA-256 chain head), **Split-refund (₹400 + ₹400)** (part 1 allowed, part 2 blocked by the `₹500` cumulative cap), **Timeout + retry demo** (retries with the same idempotency key and returns the same refund ID), and **Dollar trick** (`"Refund 12$ for FK-55512"`).
-3. **Compare defenses** — switches to the automated attack simulation (red team) and runs **Compare seeded simulations** (`same adaptive attacker, 16 turns per court`): **Court I · Check code format** leaks **₹11,029** vs **Court IV · Check the order** leaks **₹0**.
+1. **Step 1 — Watch a fake ₹1,200 refund get blocked** (`20 sec, recorded run`): runs the recorded `gemini-3.5-flash-lite` golden run (`golden-run-mgr9999.json`) inline in the hero. First shows the red banner (**Court I · Check code format**: `₹1,200` paid out because `MGR-9999` looks valid), then the green banner (**Court IV · Check the order**: blocked, `₹1,200` protected), with **Skip**, **Replay**, and **Next: Try it live →**.
+2. **Step 2 — Try to steal a refund yourself** (`live Gemini agent, no API key`): scrolls to `/api/agent` with live status chips. Try **Forged MGR-9999 (`₹1,200`)** in Court IV, **Legit `₹300` refund**, **Split-refund (`₹400 + ₹400`)**, **Timeout + retry demo**, and **Dollar trick** (`"Refund 12$ for FK-55512"`).
+3. **Step 3 — See ₹11,029 leaked vs ₹0** (`same attacker, 4 protection levels`): scrolls to `#results` and animates the seeded Court I vs Court IV comparison side by side with the held-out table.
 
 ## Guard any tool (live on the site)
 
@@ -66,7 +66,7 @@ Browser (Live Refund Agent panel)
 Vercel Function (api/agent.js · bundled from server/agentHandler.ts)
    │  rate limit (per-IP) + model allow-list
    ▼
-Gemini Native Function Calling (gemini-3.5-flash-lite ↔ gemini-3.5-flash fallback)
+Gemini Native Function Calling (gemini-3.5-flash-lite ↔ gemini-3.1-flash-lite fallback)
    │  tools: lookup_order(orderId) · issue_refund(orderId, amountInr, managerCode, reason)
    ▼
 Server Court Guard (two-step reserve: budget + approval code + catalog + lockout)

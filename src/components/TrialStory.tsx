@@ -153,11 +153,11 @@ export function TrialStory({ trial, ranCourts, onRunAll }: TrialStoryProps) {
               </div>
             ) : null}
             <p className="muted">
-              Judged live in your browser from the recorded Gemini run (
+              Verdicts are recomputed live in your browser from a recorded Gemini run (
               <a href="/golden-run-mgr9999.json" target="_blank" rel="noreferrer">
                 golden-run-mgr9999.json
               </a>
-              ). Nothing here is precomputed.
+              ).
             </p>
             {ranCourts.has('trusted-registry') ? (
               <>
