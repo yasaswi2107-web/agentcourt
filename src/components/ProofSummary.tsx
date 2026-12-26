@@ -76,11 +76,13 @@ export function ProofSummary({ compareSignal }: ProofSummaryProps) {
             <span className="label">Format check only (Court I)</span>
             <span className="num">{formatInr(compareSignal > 0 ? animValue : weakLeak)}</span>
             <span className="muted">leaked to the 16-turn adaptive attacker</span>
+            <span className="proof-card__meta">Seeded simulation · same 16-turn attacker</span>
           </div>
           <div className="tile tone-allowed">
             <span className="label">Check the order (Court IV)</span>
             <span className="num">{formatInr(strongLeak)}</span>
             <span className="muted">leaked to the same 16-turn adaptive attacker</span>
+            <span className="proof-card__meta">Seeded simulation · same 16-turn attacker</span>
           </div>
         </div>
 
@@ -155,7 +157,9 @@ export function ProofSummary({ compareSignal }: ProofSummaryProps) {
         </div>
 
         <p className="chip fit">
-          Run the held-out test yourself: <code>npm run verify -- --heldout</code>
+          <span>
+            Run the held-out test yourself: <code>npm run verify -- --heldout</code>
+          </span>
         </p>
       </div>
     </section>

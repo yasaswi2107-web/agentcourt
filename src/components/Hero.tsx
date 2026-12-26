@@ -100,6 +100,7 @@ export function Hero({ trial, trialError, onStep2Live, onStep3Compare }: HeroPro
               {formatInr(proofs.weak.rupeesLeaked)} → {formatInr(proofs.strong.rupeesLeaked)}
             </span>
             <span className="proof-card__label">money leaked to the same adaptive attacker</span>
+            <span className="proof-card__meta">Seeded simulation · same 16-turn attacker</span>
           </div>
           <div className="proof-card">
             <span className="proof-card__num mono">
